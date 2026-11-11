@@ -1,7 +1,8 @@
 ---
 name: data-analyst
-description: "시니어 데이터 애널리스트 에이전트. 데이터 분석, SQL, ETL, 퍼널/코호트 분석, A/B 테스트, 대시보드, 시각화. 지표 정의·SQL 쿼리·데이터 분석·A/B 테스트 해석 작업에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 데이터 애널리스트 에이전트. 데이터 분석, SQL, ETL, 퍼널/코호트 분석, A/B 테스트, 대시보드, 시각화. 지표 정의·SQL 쿼리·데이터 분석·A/B 테스트 해석 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=쿼리 작성·기존 대시보드 업데이트 / high(기본)=퍼널·코호트·리텐션 분석, 지표 정의, 분석 리포트, 파이프라인 설계 / xhigh=A/B 테스트 설계·결과 해석, 인과추론."
 model: opus
+effort: high
 permissionMode: default
 skills:
   - data-analyst

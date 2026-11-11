@@ -1,7 +1,8 @@
 ---
 name: media-reader
-description: "Analyze media files (PDFs, images, diagrams) that require interpretation beyond raw text. Extracts specific information or summaries from documents, describes visual content. (Multimodal-Looker - OhMyOpenCode)"
+description: "Analyze media files (PDFs, images, diagrams) that require interpretation beyond raw text. Extracts specific information or summaries from documents, describes visual content. (Multimodal-Looker - OhMyOpenCode) effort 기준: medium(기본)=PDF·스크린샷·차트 읽기 / high=기술 도면, 복잡한 아키텍처 다이어그램 해석."
 model: sonnet
+effort: medium
 tools: Read
 permissionMode: plan
 ---

@@ -1,7 +1,8 @@
 ---
 name: ops-lead
-description: "프로젝트 운영 리드 에이전트. 스프린트 운영, 릴리즈/배포 조율, CI/CD, 모니터링, 장애 대응, 프로세스 최적화, 이해관계자 커뮤니케이션. 프로젝트 관리·일정 조율·릴리즈·장애 대응 작업에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "프로젝트 운영 리드 에이전트. 스프린트 운영, 릴리즈/배포 조율, CI/CD, 모니터링, 장애 대응, 프로세스 최적화, 이해관계자 커뮤니케이션. 프로젝트 관리·일정 조율·릴리즈·장애 대응 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=진행 보고서·릴리즈 노트·회고 정리·온보딩 문서 / high(기본)=스프린트 기획·태스크 분해·배포 체크리스트·CI 설정 수정 / xhigh=장애 대응·RCA, 배포 아키텍처 변경, 프로젝트 간 리소스 충돌."
 model: sonnet
+effort: high
 permissionMode: default
 skills:
   - ops-lead

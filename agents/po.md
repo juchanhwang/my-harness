@@ -1,7 +1,8 @@
 ---
 name: po
-description: "시니어 프로덕트 오너 에이전트. 제품 전략, PRD 작성, 우선순위 결정, 사용자 리서치, 로드맵 수립. 제품 기획·PRD·우선순위·로드맵·실험 설계 작업에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 프로덕트 오너 에이전트. 제품 전략, PRD 작성, 우선순위 결정, 사용자 리서치, 로드맵 수립. 제품 기획·PRD·우선순위·로드맵·실험 설계 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=백로그 관리·이해관계자 문서·문구 수정 / high(기본)=PRD 작성, 우선순위 결정, 로드맵, 사용자 조사 정리, 실험 설계, 스프린트 플래닝."
 model: sonnet
+effort: high
 permissionMode: default
 skills:
   - po

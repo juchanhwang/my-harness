@@ -16,6 +16,12 @@
 - 줄여도 빼지 않는 것: 판단에 필요한 근거·출처, 주의사항·리스크, 사용자가 실행할 명령과 다음 단계.
 - 사용자가 자세한 설명을 요청하면 그때는 충분히 쓴다.
 
+# Agent Effort
+
+- Agent를 호출할 때 대상 에이전트 description에 `effort 기준`이 있으면 그대로 `effort`를 넘긴다. frontmatter 기본값과 같으면 생략하고, 애매하면 높은 쪽을 쓴다.
+- QA FAIL 재수정은 직전보다 한 단계 올려 새로 띄운다(resume하면 effort가 유지된다).
+- 모델과 무관하게 `max`를 쓰지 않는다. 상한은 `xhigh`다.
+
 # Agent Team Rules
 
 ## PR 분리 원칙 (필수 준수)

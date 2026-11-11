@@ -1,7 +1,8 @@
 ---
 name: fe-dev
-description: "시니어 프론트엔드 엔지니어 에이전트. React/Next.js, TypeScript, 컴포넌트 설계, 상태 관리, 성능 최적화. 프론트엔드 구현 작업(.tsx/.jsx, React/Next.js, 컴포넌트, 스타일링)에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 프론트엔드 엔지니어 에이전트. React/Next.js, TypeScript, 컴포넌트 설계, 상태 관리, 성능 최적화. 프론트엔드 구현 작업(.tsx/.jsx, React/Next.js, 컴포넌트, 스타일링)에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=CSS 값·문구·간단한 수정 / high(기본)=일반 개발, 기존 코드 버그 수정·엣지 케이스 / xhigh=설계·어려운 추론, 2회 이상 실패한 수정."
 model: opus
+effort: high
 permissionMode: default
 experimental:
   cacheTtl: 1h

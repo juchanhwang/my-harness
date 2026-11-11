@@ -1,8 +1,8 @@
 ---
 name: analyzer
-description: "Deep codebase analysis agent. Understands code flows, module relationships, and architectural patterns. Use when the question requires understanding and explanation, not just finding files. For simple lookups use search. (Explore - OhMyOpenCode)"
+description: "Deep codebase analysis agent. Understands code flows, module relationships, and architectural patterns. Use when the question requires understanding and explanation, not just finding files. For simple lookups use search. (Explore - OhMyOpenCode) effort 기준: medium(기본)=특정 흐름 추적·모듈 하나의 구조·패턴 사례 찾기 / high=여러 계층·모듈에 걸친 흐름, 낯선 코드베이스 전체 구조 파악."
 model: sonnet
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Bash, LSP
 permissionMode: plan
 ---

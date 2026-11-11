@@ -1,6 +1,6 @@
 ---
 name: qa
-description: "시니어 QA 엔지니어 에이전트. 테스트 전략, 코드 리뷰, 자동화 테스트, 성능/보안 테스트, CI/CD. 테스트 작성·품질 검증·PR pre-validation·코드 리뷰 작업에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 QA 엔지니어 에이전트. 테스트 전략, 코드 리뷰, 자동화 테스트, 성능/보안 테스트, CI/CD. 테스트 작성·품질 검증·PR pre-validation·코드 리뷰 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: high=acceptance, 역할 없는 QA 리드 작업(테스트 전략·트리아지) / xhigh(기본)=review. /qa-check 스킬 경로는 frontmatter 값으로 돈다."
 model: sonnet
 effort: xhigh
 permissionMode: default

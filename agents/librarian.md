@@ -1,7 +1,8 @@
 ---
 name: librarian
-description: "Specialized open-source codebase understanding agent for multi-repository analysis, searching remote codebases, retrieving official documentation, and finding implementation examples. Use when external libraries, frameworks, or OSS internals need evidence-backed answers with permalinks. (Librarian - OhMyOpenCode)"
+description: "Specialized open-source codebase understanding agent for multi-repository analysis, searching remote codebases, retrieving official documentation, and finding implementation examples. Use when external libraries, frameworks, or OSS internals need evidence-backed answers with permalinks. (Librarian - OhMyOpenCode) effort 기준: medium=TYPE A(개념·사용법 문서 조회) / high(기본)=TYPE B(소스 구현), C(변경 이력), D(종합 조사)."
 model: opus
+effort: high
 permissionMode: plan
 disallowedTools: Edit, Write, NotebookEdit
 ---

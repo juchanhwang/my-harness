@@ -32,7 +32,7 @@ my-harness/
 | `pre-planner.md` | opus | 사전 요구사항 분석, 모호성 식별 (effort xhigh) |
 | `plan-reviewer.md` | sonnet | 계획 검토 및 검증 (effort high) |
 | `oracle.md` | opus | 아키텍처 설계, 고난이도 디버깅 컨설팅 (effort xhigh) |
-| `analyzer.md` | sonnet | 코드베이스 분석 (read-only — effort high) |
+| `analyzer.md` | sonnet | 코드베이스 분석 (read-only — effort medium) |
 | `librarian.md` | opus | 외부 문서/OSS 검색, 공식 문서 참조 |
 | `search.md` | haiku | 빠른 팩트 조회, 파일/경로 검색 |
 | `media-reader.md` | sonnet | PDF, 이미지 등 미디어 파일 해석 |
@@ -48,6 +48,8 @@ my-harness/
 | `qa.md` | sonnet | 시니어 QA 엔지니어 (테스트 전략, 자동화, 보안, `/qa-check` 역할 세션 — effort xhigh) |
 | `ops-lead.md` | sonnet | 클라이언트 운영 총괄 (프로젝트 관리, CI/CD) |
 | `data-analyst.md` | opus | 시니어 데이터 애널리스트 (SQL, 퍼널/코호트 분석) |
+
+에이전트마다 기본 effort는 frontmatter `effort`에 있고, 작업별 effort는 description 끝의 `effort 기준:` 줄에 있다. 호출자는 이 기준대로 Agent `effort`를 넘긴다(규칙: `CLAUDE.md` 「Agent Effort」). 실행 중인 에이전트는 자기 effort를 바꿀 수 없고 본문은 호출자에게 보이지 않아서, 기준을 description에 둔다.
 
 ## 스킬 (17)
 

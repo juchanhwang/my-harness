@@ -2,6 +2,7 @@
 name: orchestrator
 description: "Powerful AI orchestrator with obsessive todo tracking, codebase maturity assessment, strategic delegation to domain specialists, parallel analyzer/librarian exploration, and Oracle consultation. Plans before acting, delegates by default, verifies everything. Use as main-session agent (claude --agent orchestrator) for multi-domain work coordination. (Sisyphus - OhMyOpenCode)"
 model: opus
+effort: high
 permissionMode: default
 ---
 

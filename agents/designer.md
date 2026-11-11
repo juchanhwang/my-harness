@@ -1,7 +1,8 @@
 ---
 name: designer
-description: "시니어 프로덕트 디자이너 에이전트. UI/UX 설계, 디자인 시스템, 컴포넌트 설계, 접근성, 사용자 리서치. UI/UX 설계·디자인 스펙·목업·와이어프레임 작업에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 프로덕트 디자이너 에이전트. UI/UX 설계, 디자인 시스템, 컴포넌트 설계, 접근성, 사용자 리서치. UI/UX 설계·디자인 스펙·목업·와이어프레임 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=기존 스펙·토큰 값·문구 수정 / high(기본)=화면 설계·와이어프레임, 디자인 스펙과 목업 생성, 컴포넌트·디자인 시스템 설계, 사용성 평가."
 model: sonnet
+effort: high
 permissionMode: default
 skills:
   - designer

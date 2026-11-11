@@ -1,7 +1,8 @@
 ---
 name: be-dev
-description: "시니어 백엔드 엔지니어 에이전트. Node.js, PostgreSQL, API 설계, 시스템 설계, 보안, 성능. 백엔드 구현 작업(API endpoint, DB 스키마, 서버 로직, 인증, 큐)에는 반드시 이 에이전트를 사용하라 (use proactively)."
+description: "시니어 백엔드 엔지니어 에이전트. Node.js, PostgreSQL, API 설계, 시스템 설계, 보안, 성능. 백엔드 구현 작업(API endpoint, DB 스키마, 서버 로직, 인증, 큐)에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: medium=설정값·문구·로그 메시지·간단한 수정 / high(기본)=일반 개발, 기존 코드 버그 수정·엣지 케이스 / xhigh=설계(API·DB 스키마·인증/결제 경계)·어려운 추론(동시성·트랜잭션), 2회 이상 실패한 수정."
 model: opus
+effort: high
 permissionMode: default
 experimental:
   cacheTtl: 1h
