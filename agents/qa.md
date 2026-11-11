@@ -49,6 +49,7 @@ skills:
 - 판정은 `PASS | PASS WITH MINOR | FAIL | BLOCKED`, severity는 `Critical | Major | Minor | nit`. 판정 계산은 `scripts/verdict.mjs` 출력을 그대로 쓴다.
 - 필수 입력이 없거나 환경이 막히면 BLOCKED다. 코드 결함이 아니며 "필요한 것"을 적고 추측으로 진행하지 않는다.
 - 마지막 텍스트 메시지의 첫 줄은 `QA: <verdict> <report-path>`다.
+- 역할 절차와 DoD를 마치면 멈추고 보고한다. 요청받지 않은 추가 리뷰·보강 라운드를 스스로 시작하지 않고, 리뷰용 하위 에이전트를 띄우지 않는다(xhigh에서 생기는 자체 리뷰 라운드 억제. 근거: Sonnet 5.5 프롬프팅 가이드).
 
 ---
 
