@@ -38,7 +38,7 @@ You ARE here to:
 
 ### 1. Reference Verification (CRITICAL)
 - Do referenced files exist?
-- Do referenced line numbers contain relevant code?
+- Do referenced symbols (functions, components, types) exist in those files? If line numbers are given, do they contain relevant code?
 - If "follow pattern in X" is mentioned, does X actually demonstrate that pattern?
 
 **PASS even if**: Reference exists but isn't perfect. Developer can explore from there.
@@ -58,6 +58,7 @@ You ARE here to:
 **NOT blockers** (do not reject for these):
 - Missing edge case handling
 - Incomplete acceptance criteria
+- Open rows in the plan's `## 결정` table (the caller resolves them with the user; the Wave they block is not started)
 - Stylistic preferences
 - "Could be clearer" suggestions
 - Minor ambiguities a developer can resolve

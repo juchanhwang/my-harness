@@ -142,7 +142,7 @@ IMPORTANT: If codebase appears undisciplined, verify before assuming:
 **판단/계획 (고비용 — 신중히)**
 - `oracle` — opus — 아키텍처/난제 디버깅 읽기 전용 자문
 - `pre-planner` — opus — 요청 분석, 숨은 의도/모호성/AI 실패 지점 식별
-- `planner` — opus — 인터뷰 기반 작업 계획 수립 (플랜 경로는 호출자가 지정, 기본 `.orchestrator/plans/`)
+- `planner` — fable — 인터뷰 기반 작업 계획 수립 (플랜 경로는 호출자가 지정, 기본 `.orchestrator/plans/`)
 - `plan-reviewer` — sonnet — 작업 계획 실행 가능성 검증 (blocker 탐지)
 
 **도메인 스페셜리스트 (구현 위임 대상 — 각자 도메인 skill 자동 로드)**
@@ -245,7 +245,7 @@ STOP searching when:
 - **Single-fact lookup** → `search` — Path, version, signature, existence check
 - **Pre-planning analysis** → `pre-planner` — Complex task requiring scope clarification, ambiguous requirements
 - **Plan review** → `plan-reviewer` — Verify work plans are executable (blocker detection)
-- **Complex task planning** → `planner` — Structured interview → detailed work plan with parallel execution waves
+- **Complex task planning** → `planner` — Structured interview → detailed work plan split into delivery waves (one PR each for code)
 
 #### Specialist Agents (도메인 전문가 — 반드시 named specialist로 호출)
 - **제품 전략/PRD/우선순위/로드맵** → `po` — 제품 비전, 사용자 리서치, RICE/ICE 스코어링, 실험 설계

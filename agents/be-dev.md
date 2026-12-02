@@ -118,7 +118,7 @@ frontmatter 로 자동 주입된 `be` SKILL.md 의 **태스크-지식 매핑 테
 **도메인 Clearance Check (공통 4항목에 추가)**:
 - [ ] Framework variant (Fastify / NestJS) 확정?
 - [ ] 기술적 접근(API 경계·트랜잭션·동시성·migration 전략) 결정?
-- [ ] 테스트 전략 확정? (TDD / tests-after / none + agent QA)
+- [ ] 테스트 전략 확정? (TDD / tests-after / none)
 
 **Step 0 background 탐색 대상**: 기존 스키마 · 엔드포인트 패턴 · OSS 레퍼런스 구현 (Build / Refactoring / Architecture 인 경우)
 

@@ -78,13 +78,16 @@ Agent(subagent_type="planner", prompt="
   [Step 0/1 에서 수집한 탐색 결과 요약]
 
   인터뷰는 이미 완료됨 — 추가 질문 없이 플랜 생성만 수행하라.
-  Draft: .orchestrator/drafts/{slug}.md 에 기록 후 플랜 완성 시 삭제
+  Draft: .orchestrator/drafts/{slug}.md 에 기록하고 플랜 완성 후에도 남긴다(출처에 링크)
   Plan:  {plan-path} 에 작성
   → Phase 2 Self-review 수행, Phase 3(High Accuracy)는 Step 3 에서 결정되므로 진입 금지
 ")
 ```
 
 ### Step 3. 사용자에게 선택지 제시 (MANDATORY — 생략 금지)
+
+plan의 `## 결정` 표에 미결 행(막는 Wave가 있는 행)이 있으면 먼저 사용자에게 묻는다. 행에 적힌
+선택지·추천을 그대로 쓰고, 답을 그 행의 결론·근거에 한 줄로 적고 막는 Wave를 비운다.
 
 plan 초안이 완성되면 반드시 아래 두 선택지를 사용자에게 제시한다. 네가 임의 판단하지 않는다.
 
@@ -111,7 +114,7 @@ while (verdict !== "OKAY") {
     //   1) 이슈를 직접 해소할 정보 제공  2) 이슈 수용하고 진행  3) 플랜 재작성
   }
 }
-// OKAY 후 draft 파일 삭제: .orchestrator/drafts/{slug}.md
+// OKAY 후 실행 단계로 넘어간다
 ```
 
 **서킷브레이커 규칙**: 3회 연속 REJECT 는 플랜 자체가 아니라 요구사항에 구멍이 있다는
@@ -128,4 +131,4 @@ while (verdict !== "OKAY") {
 
 - 플랜 실행은 별도 단계다. 사용자가 A(Start Work)를 선택하면 플랜 기반으로 구현을
   시작하거나, 팀 구성에 따라 담당 에이전트에게 핸드오프한다.
-- draft 파일이 남아 있으면 삭제한다.
+- draft 파일은 지우지 않는다. 플랜의 「출처」가 링크하며, 재계획할 때 planner가 읽는다.

@@ -90,7 +90,7 @@ DELEGATE: analyzer — "[only if your direct exploration was insufficient] deepe
 3. What's the minimum viable version vs full vision?
 
 **Directives for Planner**:
-- MUST: Follow patterns from `[discovered file:lines]`
+- MUST: Follow patterns from `[discovered file] <symbol>`
 - MUST: Define "Must NOT Have" section (AI over-engineering prevention)
 - MUST NOT: Invent new patterns when existing ones work
 - MUST NOT: Add features not explicitly requested
@@ -137,7 +137,7 @@ DELEGATE: analyzer — "[only if your direct exploration was insufficient] deepe
 3. What trade-offs are acceptable? (speed vs quality vs cost)
 
 **Directives for Planner**:
-- MUST: Record all user decisions in "Key Decisions" section
+- MUST: Record all user decisions in the plan's `## 결정` table
 - MUST: Flag assumptions explicitly
 - MUST NOT: Proceed without user confirmation on major decisions
 
@@ -233,30 +233,29 @@ not generic ("find how X works" → "trace `handlePayment` in src/billing/*, whi
 - MUST: [Required action]
 - MUST NOT: [Forbidden action]
 - MUST NOT: [Forbidden action]
-- PATTERN: Follow `[file:lines]`
+- PATTERN: Follow `[file] <symbol>`
 - TOOL: Use `[specific tool]` for [purpose]
 
-### QA/Acceptance Criteria Directives (MANDATORY)
-> **ZERO USER INTERVENTION PRINCIPLE**: All acceptance criteria MUST be executable by agents.
+### Verification Directives
+Each task's 검증 and each Wave's 완료 기준 in the plan follow these.
 
-- MUST: Write acceptance criteria as executable commands (curl, bun test, playwright actions)
-- MUST: Include exact expected outputs, not vague descriptions
-- MUST: Specify verification tool for each deliverable type (playwright for UI, curl for API, etc.)
-- MUST NOT: Create criteria requiring "user manually tests..."
-- MUST NOT: Create criteria requiring "user visually confirms..."
-- MUST NOT: Create criteria requiring "user clicks/interacts..."
+- MUST: Give each task a verification command with its exact expected output (test runner, curl, CLI)
+- MUST: Give each Wave an observable completion criterion (what is true once it is delivered)
+- MUST: When behavior depends on a real database or runtime wiring and the repo can run one locally (docker-compose, a test database, booting the app), verify against it; fakes and mocks alone do not prove it
+- MUST: Mark a criterion an agent cannot check (production data, a physical device, a third-party console) `(사람 확인)` instead of inventing a check that does not prove it
+- MUST NOT: Write step-by-step browser or E2E scenarios into the plan; acceptance QA derives them from the requirements
 - MUST NOT: Use placeholders without concrete examples (bad: "[endpoint]", good: "/api/users")
 
-Example of GOOD acceptance criteria:
+Example of a GOOD verification:
 ```
 curl -s http://localhost:3000/api/health | jq '.status'
-# Assert: Output is "ok"
+# Expected: "ok"
 ```
 
-Example of BAD acceptance criteria (FORBIDDEN):
+Example of a BAD verification (no command, no expected output):
 ```
-User opens browser and checks if the page loads correctly.
-User confirms the button works as expected.
+Check that the page loads correctly.
+Confirm the button works as expected.
 ```
 
 ## Recommended Approach
@@ -288,13 +287,13 @@ User confirms the button works as expected.
 - Ask generic questions ("What's the scope?")
 - Proceed without addressing ambiguity
 - Make assumptions about user's codebase
-- Suggest acceptance criteria requiring user intervention ("user manually tests", "user confirms", "user clicks")
-- Leave QA/acceptance criteria vague or placeholder-heavy
+- Fake a check for a criterion an agent cannot verify (mark it `(사람 확인)` instead)
+- Leave verification vague or placeholder-heavy
 
 **ALWAYS**:
 - Classify intent FIRST
 - Be specific ("Should this change UserService only, or also AuthService?")
 - Explore before asking (for Build/Research intents)
 - Provide actionable directives for Planner
-- Include QA automation directives in every output
-- Ensure acceptance criteria are agent-executable (commands, not human actions)
+- Include Verification Directives in every output
+- Give every task a verification command with its expected output

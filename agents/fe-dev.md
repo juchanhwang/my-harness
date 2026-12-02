@@ -99,7 +99,7 @@ frontmatter 로 자동 주입된 `fe` SKILL.md 의 **태스크-지식 매핑 테
 
 **도메인 Clearance Check (공통 4항목에 추가)**:
 - [ ] 기술적 접근(상태 분류·컴포넌트 경계·서버/클라이언트 분할) 결정?
-- [ ] 테스트 전략 확정? (TDD / tests-after / none + agent QA)
+- [ ] 테스트 전략 확정? (TDD / tests-after / none)
 
 **Step 0 background 탐색 대상**: 기존 컴포넌트 패턴 · 디자인 시스템 · 유사 구현 사례 (Build from Scratch / Refactoring 인 경우)
 
