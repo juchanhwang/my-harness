@@ -9,11 +9,11 @@ Claude Code 개인 하네스 설정 저장소.
 ```
 my-harness/
 ├── agents/          # 서브 에이전트 정의 (16개)
-├── skills/          # 스킬 정의 (18개 — 도메인 7 + 범용 7 + 역할 세션 1 + workspace 3, 참조 파일 197개)
+├── skills/          # 스킬 정의 (18개 — 도메인 7 + 범용 7 + 역할 세션 1 + workspace 3, 참조 파일 198개)
 ├── commands/        # 슬래시 커맨드 (2개)
 ├── hooks/           # 이벤트 훅 스크립트 (7개)
 ├── bin/             # CLI 커맨드 1개 + ~/.claude 동기화 도구(harness-sync)
-├── tools/           # 보조 도구 (acceptance 배치 모드용 Playwright 러너)
+├── tools/           # 보조 도구 (acceptance 배치 모드·style 배치 측정용 Playwright 러너)
 ├── CLAUDE.md        # 글로벌 지침
 ├── settings.json    # Claude Code 설정
 └── keybindings.json # 키 바인딩
@@ -28,7 +28,7 @@ my-harness/
 | 파일 | 모델 | 설명 |
 |---|---|---|
 | `orchestrator.md` | opus | 메인 진입점. 탐색→위임→검증 루프 조율 |
-| `planner.md` | opus | 전략적 작업 계획 수립 (구현 없음 — effort xhigh) |
+| `planner.md` | fable | 전략적 작업 계획 수립 (구현 없음 — effort high) |
 | `pre-planner.md` | opus | 사전 요구사항 분석, 모호성 식별 (effort xhigh) |
 | `plan-reviewer.md` | sonnet | 계획 검토 및 검증 (effort high) |
 | `oracle.md` | opus | 아키텍처 설계, 고난이도 디버깅 컨설팅 (effort xhigh) |
@@ -60,7 +60,7 @@ my-harness/
 | 스킬 | 역할 | 참조 파일 |
 |---|---|---|
 | `be` | 백엔드 — Node.js/TS, PostgreSQL/Drizzle, Redis, BullMQ, Fastify 5 / NestJS 11 variant | 44개 |
-| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 33개 |
+| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 34개 |
 | `po` | 프로덕트 오너 — 비전/전략, PRD, 우선순위, 사용자 리서치, 성장 | 24개 |
 | `designer` | 디자인 — UI/UX, 디자인 시스템, 토큰, 접근성, 리서치 | 24개 |
 | `qa` | QA — 테스트 전략, 자동화, 성능/보안/접근성 테스트, 정적 분석, Figma 스타일 검수 | 24개 |
@@ -171,6 +171,7 @@ my-harness/
 |---|---|
 | `component-patterns.md` | 합성·분리·상태 hoisting·경계 |
 | `design-system.md` | TDS 패턴·공통 컴포넌트·variants |
+| `figma.md` | Figma 시안 기반 화면 작업 — 읽을 프레임 범위, 화면 그림 밖 의도 수집, 정본 판정 |
 | `styling.md` | Tailwind·CSS Module·스타일 가이드 |
 | `forms.md` | 입력·검증·`ActionResult<T>`·Zod |
 | `react-effects.md` | `useEffect`·deps·cleanup·안티패턴 |
@@ -565,7 +566,7 @@ my-harness/
 | `planning-workflow` | 도메인 스페셜리스트의 "플랜 모드" 트리거 시 표준 계획 수립 5단계 워크플로우 |
 | `mcp-builder` | MCP(Model Context Protocol) 서버 설계 및 구축 가이드 (Python/Node — TypeScript는 SDK v2 기본, v1은 기존 프로젝트용) |
 | `remotion-best-practices` | Remotion(React 비디오) 개발 베스트 프랙티스 (30개+ 규칙) |
-| `web-design-guidelines` | Vercel Web Interface Guidelines 기반 UI 접근성·UX 가이드 |
+| `web-design-guidelines` | Vercel Web Interface Guidelines 기반 UI 접근성·UX 가이드. 네트워크에서 받지 않고 특정 커밋에 고정한 사본(`references/command.md`, SHA-256 명시, MIT `LICENSE` 동봉)을 읽는다 |
 
 PDF·PPTX 처리는 claude.ai 계정 스킬(`anthropic-skills:pdf`, `anthropic-skills:pptx`)을 쓴다. 이 스킬은 그 계정으로 로그인한 환경에만 내려오므로 저장소에는 없다. 프론트엔드 디자인 가이드는 `frontend-design` 플러그인이 맡는다.
 
@@ -616,7 +617,7 @@ PDF·PPTX 처리는 claude.ai 계정 스킬(`anthropic-skills:pdf`, `anthropic-s
 
 | 훅 | 이벤트 | 역할 |
 |---|---|---|
-| `ask-before-delete.py` | `PreToolUse`(matcher `Bash`) | 명령을 shlex로 나눠 실제로 실행되는 삭제만 판정한다. 프로젝트의 코드 파일·쓰레기 파일(`*.log`·`.DS_Store` 등)·AI 산출물(`.orchestrator/`, 세션 scratchpad)·빌드 산출물 폴더(`dist`·`.next`·`node_modules`·`.cache` 등), 그리고 git에 커밋돼 있고 수정 중이 아니라 `git checkout`으로 되살릴 수 있는 파일·폴더 삭제는 통과한다. 비밀값·키·로컬 DB·lock 파일·`package.json`·`migrations/`는 커밋돼 있어도 묻는다. 글롭은 실제 파일로 펼쳐 하나씩 판정한다. 그 밖의 재귀 삭제는 차단(폴더는 `mv`로 `~/.Trash`에), 나머지 삭제는 대상의 경로·종류·크기를 보여 주며 사용자에게 묻는다. 파이프·리다이렉트·`cd`가 낀 명령은 판정을 믿을 수 없어 묻는다. `permissions.ask`의 삭제성 규칙(`Bash(rm *)` 등)은 훅이 판정하지 못할 때의 대비다 |
+| `ask-before-delete.py` | `PreToolUse`(matcher `Bash`) | 명령을 shlex로 나눠 실제로 실행되는 삭제만 판정한다. 프로젝트의 코드 파일·쓰레기 파일(`*.log`·`.DS_Store` 등)·AI 산출물(`.orchestrator/`, 세션 scratchpad)·빌드 산출물 폴더(`dist`·`.next`·`node_modules`·`.cache` 등), 그리고 git에 커밋돼 있고 수정 중이 아니라 `git checkout`으로 되살릴 수 있는 파일·폴더 삭제는 통과한다. 비밀값·키·로컬 DB·lock 파일·`package.json`·`migrations/`는 커밋돼 있어도 묻는다. 글롭은 실제 파일로 펼쳐 하나씩 판정한다. 그 밖의 재귀 삭제는 차단(폴더는 `mv`로 `~/.Trash`에), 나머지 삭제는 대상의 경로·종류·크기를 보여 주며 사용자에게 묻는다. 대상이 전부 `.orchestrator/` 하위면 종류와 무관하게 허용하고, `cd <.orchestrator 하위> && … && rm <상대 경로>`처럼 `&&`로만 이어진 cd 뒤의 상대 경로도 허용한다(`..`·`$(…)`·여러 줄 명령은 묻는다). `/tmp` 하위도 허용하되 실행 중인 프로그램의 소켓·잠금과 Claude 세션 임시 폴더의 뿌리는 제외한다. `git rm`(-q·-r만)·`rmdir`도 같은 기준으로 판정한다. 파이프·리다이렉트·`cd`가 낀 명령은 판정을 믿을 수 없어 묻는다. `permissions.ask`의 삭제성 규칙(`Bash(rm *)` 등)은 훅이 판정하지 못할 때의 대비다 |
 | `claude-md-guard.py` | `PreToolUse`·`PostToolUse`(matcher `Write\|Edit`) | 대상은 `CLAUDE.md`·`CLAUDE.local.md`·`AGENTS.md`·`.claude/rules/*.md`. 쓰기 전: 그 세션(서브에이전트면 자기 기록 `subagents/agent-<id>.jsonl`)에 `claude-md-writing` 스킬을 읽은 흔적이 없으면 세션·에이전트·파일마다 한 번 거부하고 스킬을 읽고 다시 쓰게 한다. PreToolUse 시점엔 내용이 이미 정해져 알림만으로는 그 쓰기를 못 바꾸기 때문이다. 쓴 뒤: 200줄 이상이거나 강조어가 있으면 줄 수·위치를 `additionalContext`로 알린다. Bash로 쓰는 경우는 잡지 못한다. 테스트 `hooks/test/test_claude_md_guard.py` |
 | `claude-remote-notification.sh` | `Notification` | 원격 알림 전송 |
 | 인라인 `osascript` | `Notification` | macOS 로컬 알림 |
@@ -697,7 +698,7 @@ bin/harness-sync.mjs test         # 저장소의 *.test.mjs 실행
 
 ### playwright-runner
 
-`/qa-check acceptance`의 배치 모드가 쓰는 Playwright 러너. 프로젝트에 아무것도 설치하지 않고, 리포트 폴더(`.orchestrator/qa/`)에 쓴 임시 spec을 한 번에 실행한다. 러너가 없으면 acceptance는 단계 모드(Playwright MCP)로 돈다.
+`/qa-check acceptance`의 배치 모드와 style의 배치 측정(`skills/qa-check/scripts/measure-styles.mjs`)이 쓰는 Playwright 러너. 프로젝트에 아무것도 설치하지 않고, 리포트 폴더(`.orchestrator/qa/`)에 쓴 임시 spec을 한 번에 실행한다. 러너가 없으면 acceptance는 단계 모드(Playwright MCP)로 돈다.
 
 `~/.claude/tools/playwright-runner/`에 이 디렉터리를 두고(복사 또는 심링크) 설치한다.
 
