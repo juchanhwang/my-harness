@@ -66,6 +66,7 @@ description: >
 | 이미지/폰트 최적화 | `next/image`·`next/font`·CLS·LCP 방어 | ⚡ `vendor/vercel/nextjs/references/image.md`·`font.md` + `next-assets.md` |
 | 접근성 관련 | 스크린리더·키보드·ARIA·시맨틱 HTML | `accessibility.md` |
 | 디자인 시스템/UI | 공통 UI 컴포넌트·토큰·테마 | `design-system.md` + `component-patterns.md` + `styling.md` |
+| Figma 시안 기반 화면 작업 | 브리프·계획에 Figma 노드 링크가 있다(새로 만들기·다시 그리기·수정) | `figma.md` + `design-system.md` + `accessibility.md` |
 | 폼 구현 | 사용자 입력 수집·유효성 검증·제출 | `forms.md` + `component-patterns.md` + `error-handling.md` + `accessibility.md` + `testing.md` |
 | 에러 처리 | Error Boundary·에러 UI·로깅 | `error-handling.md` |
 | 라우팅/네비게이션 | URL 구조·페이지 전환·동적 라우트 | ⚡ `vendor/vercel/nextjs/references/file-conventions.md`·`functions.md` + `state-management.md` §4 URL 상태 (nuqs) |
