@@ -64,6 +64,17 @@
             "statusMessage": "삭제 명령 확인"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/JuChan/.claude/hooks/claude-md-guard.py pre",
+            "timeout": 10,
+            "statusMessage": "CLAUDE.md 작성 기준 확인"
+          }
+        ]
       }
     ],
     "Notification": [
@@ -99,6 +110,18 @@
           {
             "type": "command",
             "command": "/Users/JuChan/.claude/hooks/claude-remote-stop.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/JuChan/.claude/hooks/claude-md-guard.py post",
+            "timeout": 10
           }
         ]
       }
