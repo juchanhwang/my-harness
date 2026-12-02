@@ -31,7 +31,7 @@ user-invocable: true
 | `prd=` | PRD 파일 경로 | acceptance(필수), gate(FE/BE) |
 | `figma=` | Figma 노드 URL(`node-id` 포함) | style(1순위), gate(FE) |
 | `figma-snapshot=` | 사전 추출한 Figma 값 JSON 경로. 지정하면 Figma MCP를 호출하지 않는다(**eval·fixture 전용**, 운용에서는 쓰지 않는다). 리포트에 `source: snapshot` | style |
-| `figma-refresh=` | `1`이면 `figma-values-<node>.json` 캐시를 무시하고 Figma를 다시 읽는다(시안이 바뀌었을 때) | style |
+| `figma-refresh=` | `1`이면 `figma-values-<node>.json` 캐시를 무시하고 Figma를 다시 읽는다(시안이 바뀌었다고 들었을 때). 저장한 날(KST)이 오늘이 아닌 캐시는 이 값 없이도 다시 읽는다 | style |
 | `mockup=` | `docs/mockup.html` 경로(figma가 없을 때) | style, gate(FE) |
 | `mockup-selector=` | mockup 안의 비교 대상 셀렉터(기본 `selector=`와 같음) | style |
 | `targets=` | 다중 대상 매니페스트 JSON `[{figma, selector, viewport?, mockup-selector?}]`. 지정하면 `figma=`·`selector=`는 무시. `viewport`는 측정 뷰포트와 레이아웃 비교 뷰포트를 정한다(없고 시안 루트 폭이 1280·375가 아니면 레이아웃 미검증) | style, gate(FE) |
@@ -56,3 +56,4 @@ user-invocable: true
 6. **`.gitignore`**: 수정하지 않는다. `.orchestrator/`나 `.playwright-mcp/`가 무시되지 않으면 `## Checked / Not checked`에 경고를 쓴다.
 7. **모르는 키**는 무시하고 `Not checked`에 기록한다. 확인하지 못한 항목도 지어내지 말고 이유와 함께 `Not checked`에 쓴다.
 8. **근거**: finding의 `where`는 실제로 존재하는 `path:line`·셀렉터·시나리오 id여야 하고, 쓰기 전에 다시 열어 확인한다.
+9. **삭제**: 삭제(`rm`·`find -delete` 등)는 그것만 담은 Bash 호출 한 번으로 실행하고, 대상은 리터럴 절대 경로로 쓴다(변수·`$(…)`·`~` 금지). 스크립트 작성(heredoc)·`python -c` 여러 줄·측정 실행과 한 호출에 섞지 않는다. 삭제 확인 훅(`~/.claude/hooks/ask-before-delete.py`)은 여러 줄 명령을 쪼개지 못해 `.orchestrator/` 하위 삭제라도 사용자에게 묻는다. 덮어쓰면 되는 파일·폴더(재측정 결과 등)는 지우지 않고 덮어쓴다. 예: `rm -rf /abs/.orchestrator/qa/style-<sha>-measure/out`을 따로 실행한 뒤 `mkdir out && node run.mjs …`를 실행한다.

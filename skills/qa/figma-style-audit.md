@@ -25,14 +25,16 @@
 - `get_metadata`는 "a lightweight XML outline of your selection with basic properties only"이고 "layer IDs, names, types, positions, and sizes"를 담는다(https://developers.figma.com/docs/figma-mcp-server/tools-and-prompts/ ).
 - 노드는 **컴포넌트 단위**로 좁힌다. 섹션·페이지 노드는 출력이 수백 KB다(2026-10-23 실측 491KB).
 - 읽기 도구에는 레이트 리밋이 있다: View·Collab 시트는 **월 20회**, Dev·Full 시트는 Professional 플랜 기준 **200회/일 + 10회/분**(Organization 200/일·15/분, Enterprise 600/일·20/분). https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/
-  - 같은 노드를 두 번 읽지 않는다. 세 도구(`get_variable_defs`·`get_design_context`·`get_metadata`)의 **응답 원문 전체**와 추출값·레이아웃 짝을 리포트 옆 `figma-values-<node>.json`에 저장하고, **다음 호출(재검수·다른 세션)에서 이 파일이 있으면 Figma를 읽지 않는다.** 2026-11-06 전에는 design_context를 150~250자 발췌만 저장해서, 비교 속성을 늘리자 같은 노드를 다시 읽어야 했다. 시안이 바뀌었으면 호출자가 `figma-refresh=1`로 다시 읽게 한다. gate는 Figma를 읽지 않고 저장된 design/actual JSON으로 스크립트를 재계산한다(레이아웃 데이터도 같은 파일에 있어 함께 재계산된다).
+  - 같은 노드를 두 번 읽지 않는다. 세 도구(`get_variable_defs`·`get_design_context`·`get_metadata`)의 **응답 원문 전체**와 추출값·레이아웃 짝을 리포트 옆 `figma-values-<node>.json`에 저장하고, **다음 호출(재검수·다른 세션)에서 이 파일이 있고 `extractedAt`의 날짜(KST)가 오늘이면 Figma를 읽지 않는다.** 날짜가 지나면 다시 읽는다 — 2026-11-10 style이 16시간 전 캐시로 판정해, 그 사이 바뀐 시안을 놓칠 수 있었다. 2026-11-06 전에는 design_context를 150~250자 발췌만 저장해서, 비교 속성을 늘리자 같은 노드를 다시 읽어야 했다. 시안이 바뀌었으면 호출자가 `figma-refresh=1`로 다시 읽게 한다. gate는 Figma를 읽지 않고 저장된 design/actual JSON으로 스크립트를 재계산한다(레이아웃 데이터도 같은 파일에 있어 함께 재계산된다).
   - `figma-snapshot=`이 주어지면(eval 전용) Figma MCP를 호출하지 않는다.
 - 기존 도구(design-drift 등)는 렌더링된 기하·픽셀을 허용 오차로 비교하고, 선언값을 오차 0으로 보는 요소 단위 Figma ↔ 라이브 비교는 없어 직접 구현한다. 조사 기록(2026-11-05)은 my-harness `docs/specs/2026-10-23-qa-roles-design.md` §12.
 
 ## 3. 구현 값 추출 (Playwright)
 
 - 비교 대상은 CSS 소스가 아니라 브라우저가 계산한 값이다. `getComputedStyle`은 "활성 스타일시트를 적용하고 계산을 끝낸 resolved value"를 돌려주므로 Tailwind든 CSS 파일이든 같은 방식으로 읽힌다. https://developer.mozilla.org/en-US/docs/Web/API/Window/getComputedStyle
-- `skills/qa-check/scripts/computed-style.snippet.js`의 자리표시자 두 개(`JSON.stringify(selector)`, 그 target의 디자인 props 키 배열)를 치환해 `browser_evaluate`의 function 인자로 넘기면 **디자인에 있는 속성만**(요청 ∩ 24개) 한 번에 읽는다. 결과에 `target`을 붙여 `compare-styles.mjs --actual`로 넘긴다.
+- 기본은 배치 모드다: `skills/qa-check/scripts/measure-styles.mjs`가 측정 계획(plan.json)대로 headless 브라우저를 한 번 띄워 모든 뷰포트·상태·target을 재고 `style-actual` 파일을 쓴다(절차는 `skills/qa-check/references/style.md` 5단계). 러너가 없을 때만 단계 모드로 Playwright MCP `browser_evaluate`를 쓴다.
+- 두 모드 모두 `skills/qa-check/scripts/computed-style.snippet.js`를 쓴다. 자리표시자 세 개(`__SELECTOR_JSON__` → `JSON.stringify(selector)`, `__PROPS_JSON__` → 그 target의 디자인 props 키 배열, `__PSEUDO_JSON__` → pseudo-element에서 읽을 속성 맵, 없으면 `{}`)를 모두 치환해야 한다 — 하나라도 빠지면 스니펫이 예외를 던진다. **디자인에 있는 속성만**(요청 ∩ 24개) 한 번에 읽고, 결과에 `target`을 붙여 `compare-styles.mjs --actual`로 넘긴다.
+- 빈 입력칸의 보이는 글자는 placeholder다. 이 색은 요소 자신의 `color`가 아니라 `::placeholder`의 computed 값이므로 `__PSEUDO_JSON__`에 `{"color": "::placeholder"}`로 지정해 읽는다. placeholder가 보이지 않는 상태면 값을 넣지 않아 compare가 blocked로 막는다(보이지 않는 글자색으로 PASS를 내지 않는다).
   - 요청한 속성만 읽는 이유는 속도가 아니라 크기다. Chromium 156에서 computed style 480개 전체를 읽어도 17요소 3ms였지만, 결과가 모델 컨텍스트를 거치므로 요소당 21개 593B 대 전체 13KB의 차이가 비용이 된다.
   - 24개 밖의 요청 키는 읽지 않고 `unsupported`로 돌려준다(`compare-styles.mjs`는 그런 디자인 키를 말없이 건너뛰므로 오타를 여기서 잡는다). 빈 배열이면 아무것도 읽지 않는다 — 전체 읽기로 되돌아가지 않는다. `line-height`를 요청하면 `font-size`도 읽는다(§4: 디자인에 font-size가 없으면 line-height %를 구현 font-size로 푼다).
 - computed 색상은 보통 `rgb(r, g, b)` 문자열이다. hex와 직접 비교할 수 없어 정규화가 필요하다. 다만 CSS에서 `oklch()`·`oklab()`·`color()`로 쓴 색은 resolved value도 그 표기를 유지한다(https://www.w3.org/TR/css-color-4/#resolving-oklab-oklch-values , https://www.w3.org/TR/css-color-4/#resolving-color-function-values ). 하네스 FE 지침(`skills/fe/styling.md`)이 OKLCH를 권장하므로 이 표기도 정규화 대상이다.

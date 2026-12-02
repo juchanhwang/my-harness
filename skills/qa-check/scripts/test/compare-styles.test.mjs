@@ -422,9 +422,10 @@ test('applyWaivers: shadow and opacity waivers match by normalized value in eith
 });
 // 자리표시자 치환은 style.md 5단계와 같다. 함수 치환이라 JSON 안의 `$`가 replace 패턴으로 해석되지 않는다.
 const snippetSource = () => readFileSync(SNIPPET, 'utf8');
-const fillSnippet = (selector, requested) => snippetSource()
+const fillSnippet = (selector, requested, pseudo = {}) => snippetSource()
   .replace('__SELECTOR_JSON__', () => JSON.stringify(selector))
-  .replace('__PROPS_JSON__', () => JSON.stringify(requested));
+  .replace('__PROPS_JSON__', () => JSON.stringify(requested))
+  .replace('__PSEUDO_JSON__', () => JSON.stringify(pseudo));
 // stub DOM 에서 스니펫을 실행하고, 요소에서 읽은 속성 이름(getPropertyValue 호출)을 모두 기록한다.
 function runSnippet(src, { selector = '.btn', count = 2, values = {} } = {}) {
   const fn = new Function('document', 'getComputedStyle', `return (${src});`);
@@ -455,7 +456,7 @@ test('snippet allowlist equals compare-styles PROPS exactly, and each placeholde
   const literal = /const PROPS = (\[[\s\S]*?\]);/.exec(src);
   assert.ok(literal, 'PROPS array literal in snippet');
   assert.deepEqual(new Function(`return ${literal[1]};`)(), [...PROPS]);
-  for (const placeholder of ['__SELECTOR_JSON__', '__PROPS_JSON__']) assert.equal(src.split(placeholder).length - 1, 1, placeholder);
+  for (const placeholder of ['__SELECTOR_JSON__', '__PROPS_JSON__', '__PSEUDO_JSON__']) assert.equal(src.split(placeholder).length - 1, 1, placeholder);
 });
 test('snippet reads only the requested props that are in PROPS, in PROPS order', () => {
   const { out, reads } = runSnippet(fillSnippet('.btn', ['opacity', 'color', 'box-shadow']));
@@ -495,6 +496,13 @@ test('snippet throws instead of reading everything when the request is not an ar
   for (const bad of ['color', null, { color: true }]) assert.throws(() => runSnippet(fillSnippet('.btn', bad)), TypeError, JSON.stringify(bad));
   const unfilled = snippetSource().replace('__SELECTOR_JSON__', () => JSON.stringify('.btn'));
   assert.throws(() => runSnippet(unfilled), ReferenceError);
+  const noPseudo = snippetSource().replace('__SELECTOR_JSON__', () => JSON.stringify('.btn')).replace('__PROPS_JSON__', () => '[]');
+  assert.throws(() => runSnippet(noPseudo), ReferenceError);
+});
+test('snippet rejects a pseudo map that is not an object or names an unsupported pseudo-element', () => {
+  for (const bad of [null, ['color'], 'color', { color: '::first-line' }, { color: 'placeholder' }]) {
+    assert.throws(() => runSnippet(fillSnippet('.btn', ['color'], bad)), TypeError, JSON.stringify(bad));
+  }
 });
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'compare-styles-'));

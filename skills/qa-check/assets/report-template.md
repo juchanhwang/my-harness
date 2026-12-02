@@ -7,6 +7,7 @@ type: fe | be | config            # gate만
 inputs: scope=… prd=… figma=… app=…   # 받은 key=value 인자 그대로 — gate가 재사용 판정에 비교
 prd-sha: <git hash-object <prd> 출력>  # acceptance만 — rerun-of가 PRD 내용이 바뀌었는지 판정
 source: live | cache | snapshot   # style만 — cache는 figma-values-<node>.json 재사용, snapshot은 eval 전용
+figma-at: <KST ISO 8601 분 단위>   # style만 — 쓴 노드 값의 extractedAt 중 가장 이른 시각(캐시는 그날 것만 쓴다)
 design-values: <style-design 파일 경로>   # style만 — gate가 이 두 파일로 compare-styles.mjs를 다시 돌려 검산
 actual-values: <style-actual 파일 경로>
 mode: pre-check | gate
