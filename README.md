@@ -9,9 +9,9 @@ Claude Code 개인 하네스 설정 저장소.
 ```
 my-harness/
 ├── agents/          # 서브 에이전트 정의 (16개)
-├── skills/          # 스킬 정의 (17개 — 도메인 7 + 범용 6 + 역할 세션 1 + workspace 3, 참조 파일 197개)
+├── skills/          # 스킬 정의 (18개 — 도메인 7 + 범용 7 + 역할 세션 1 + workspace 3, 참조 파일 197개)
 ├── commands/        # 슬래시 커맨드 (2개)
-├── hooks/           # 이벤트 훅 스크립트 (6개)
+├── hooks/           # 이벤트 훅 스크립트 (7개)
 ├── bin/             # CLI 커맨드 1개 + ~/.claude 동기화 도구(harness-sync)
 ├── tools/           # 보조 도구 (acceptance 배치 모드용 Playwright 러너)
 ├── CLAUDE.md        # 글로벌 지침
@@ -555,10 +555,11 @@ my-harness/
 
 </details>
 
-### 범용 스킬 (6)
+### 범용 스킬 (7)
 
 | 스킬 | 역할 |
 |---|---|
+| `claude-md-writing` | CLAUDE.md·AGENTS.md·`.claude/rules/*.md`를 처음부터 짧게 쓰기 위한 기준. 줄마다 묻는 판별 질문, 파일 구조 템플릿, 문장 기본형(`[조건]이면 [행동]한다. [이유].`)과 내용별 대체 형식, 공식 문서·연구 근거(`references/evidence.md`). `claude-md-guard.py` 훅이 적용을 보장한다 |
 | `commit-convention` | Conventional Commits + Tim Pope + Chris Beams 기반 Git 커밋 컨벤션 |
 | `find-skills` | `npx skills` CLI로 오픈 스킬 생태계 검색 및 설치 지원 |
 | `planning-workflow` | 도메인 스페셜리스트의 "플랜 모드" 트리거 시 표준 계획 수립 5단계 워크플로우 |
@@ -616,6 +617,7 @@ PDF·PPTX 처리는 claude.ai 계정 스킬(`anthropic-skills:pdf`, `anthropic-s
 | 훅 | 이벤트 | 역할 |
 |---|---|---|
 | `ask-before-delete.py` | `PreToolUse`(matcher `Bash`) | 명령을 shlex로 나눠 실제로 실행되는 삭제만 판정한다. 프로젝트의 코드 파일·쓰레기 파일(`*.log`·`.DS_Store` 등)·AI 산출물(`.orchestrator/`, 세션 scratchpad)·빌드 산출물 폴더(`dist`·`.next`·`node_modules`·`.cache` 등), 그리고 git에 커밋돼 있고 수정 중이 아니라 `git checkout`으로 되살릴 수 있는 파일·폴더 삭제는 통과한다. 비밀값·키·로컬 DB·lock 파일·`package.json`·`migrations/`는 커밋돼 있어도 묻는다. 글롭은 실제 파일로 펼쳐 하나씩 판정한다. 그 밖의 재귀 삭제는 차단(폴더는 `mv`로 `~/.Trash`에), 나머지 삭제는 대상의 경로·종류·크기를 보여 주며 사용자에게 묻는다. 파이프·리다이렉트·`cd`가 낀 명령은 판정을 믿을 수 없어 묻는다. `permissions.ask`의 삭제성 규칙(`Bash(rm *)` 등)은 훅이 판정하지 못할 때의 대비다 |
+| `claude-md-guard.py` | `PreToolUse`·`PostToolUse`(matcher `Write\|Edit`) | 대상은 `CLAUDE.md`·`CLAUDE.local.md`·`AGENTS.md`·`.claude/rules/*.md`. 쓰기 전: 그 세션(서브에이전트면 자기 기록 `subagents/agent-<id>.jsonl`)에 `claude-md-writing` 스킬을 읽은 흔적이 없으면 세션·에이전트·파일마다 한 번 거부하고 스킬을 읽고 다시 쓰게 한다. PreToolUse 시점엔 내용이 이미 정해져 알림만으로는 그 쓰기를 못 바꾸기 때문이다. 쓴 뒤: 200줄 이상이거나 강조어가 있으면 줄 수·위치를 `additionalContext`로 알린다. Bash로 쓰는 경우는 잡지 못한다. 테스트 `hooks/test/test_claude_md_guard.py` |
 | `claude-remote-notification.sh` | `Notification` | 원격 알림 전송 |
 | 인라인 `osascript` | `Notification` | macOS 로컬 알림 |
 | `claude-remote-session-start.sh` | `SessionStart` | 세션 시작 알림 |
