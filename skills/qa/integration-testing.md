@@ -21,7 +21,7 @@
 ## 원칙
 
 * 실제 DB를 쓴다. 프로덕션과 같은 종류(PostgreSQL)여야 하고 인메모리 DB로 대체하지 않으며, 테스트 전용 인스턴스(`TEST_DATABASE_URL`)에 붙는다(`~/.claude/skills/be/testing.md` §3)
-* 대역은 제어할 수 없는 외부 서비스에만 쓴다. 종류와 선택 기준은 `~/.claude/skills/be/testing.md` §4, FE는 `~/.claude/skills/fe/testing.md` §5를 따른다
+* 대역은 제어할 수 없는 외부 서비스에만 쓴다. 종류와 선택 기준은 `~/.claude/skills/be/testing.md` §4, FE는 `~/.claude/skills/fe/testing.md` §1 원칙 4(경계만 모킹)를 따른다
 * 앱은 프로덕션과 같은 설정으로 띄운다(`buildApp` factory, `main.ts`의 파이프·필터·버저닝). 다르면 프로덕션 버그를 테스트가 못 잡는다
 * 테스트 간 데이터를 격리한다. 트랜잭션 롤백 또는 `beforeEach` clean(FK 제약 역순)을 쓴다. 롤백은 대상 코드가 자체 트랜잭션을 열면 nested transaction(SAVEPOINT)이 필요하다
 * 생명주기를 지킨다. `app.ready()` 이후에 요청하고 `afterAll`에서 `app.close()`한다. 누락하면 포트 충돌·커넥션 누수가 난다

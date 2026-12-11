@@ -6,7 +6,7 @@
 
 | 알고 싶은 것 | 기준 파일 |
 |---|---|
-| FE 철학, 무엇을 테스트할지(§3), 대역(§5), RTL(§6), 구조 컨벤션(§7), 금지 사항(§8) | `~/.claude/skills/fe/testing.md` |
+| FE 철학, 무엇을 테스트할지(§3), 작성 절차·점검 질문(§5), RTL(§6), 구조 컨벤션(§7), 금지 사항(§8) | `~/.claude/skills/fe/testing.md` |
 | FE Vitest 설정, 전역 mock, coverage | `~/.claude/skills/fe/testing-vitest-setup.md` |
 | FE API 모킹 (MSW) | `~/.claude/skills/fe/testing-msw.md` |
 | FE 컴포넌트·훅 패턴, Test Factory | `~/.claude/skills/fe/testing-component-patterns.md` |
