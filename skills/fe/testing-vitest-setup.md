@@ -85,7 +85,6 @@ export default defineConfig({
 
 ```tsx
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
 import { afterEach, beforeAll, afterAll, vi } from 'vitest';
 import { server } from './src/mocks/server';
 
@@ -94,8 +93,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-// --- RTL 자동 cleanup ---
-afterEach(() => { cleanup(); });
+// RTL cleanup은 `globals: true`라서 RTL이 afterEach에 자동 등록한다. 직접 호출하지 않는다.
 
 // --- next/navigation Mock ---
 vi.mock('next/navigation', () => ({
