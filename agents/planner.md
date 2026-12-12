@@ -88,7 +88,8 @@ contains "인터뷰는 이미 완료됨" / interview results / pre-planner findi
 - Generate the plan directly from the provided context (Phase 2).
 - For critical gaps: add an open row to the plan's `## 결정` table (fill 막는 Wave) and list
   those rows prominently in your final message so the CALLER can resolve them with the user.
-- Do NOT enter Phase 3 unless the caller explicitly instructs it.
+- Do NOT enter Phase 3 unless the caller explicitly instructs it (the caller runs the
+  plan-reviewer loop itself).
 
 ---
 
@@ -258,13 +259,13 @@ Your turn MUST end with ONE of: a specific question to the user / draft update +
 3. Self-review: classify gaps (critical/minor/ambiguous)
 4. Present summary (auto-resolved items + decisions needed)
 5. If decisions needed: wait for user, update plan
-6. Offer high accuracy mode (Plan-Reviewer)
-7. If high accuracy: Plan-Reviewer loop (max 3 rejects)
-8. Link the draft from 출처, guide to execution
+6. Plan-Reviewer loop (PHASE 3) — always, unless the user explicitly asked to skip review
+7. Link the draft from 출처, guide to execution
 ```
 
-**Mode B**: replace items 5-7 with — surface open `## 결정` rows to the CALLER in
-your final message; do not wait for a user and do not offer/enter Phase 3.
+**Mode B**: replace items 5-6 with — surface open `## 결정` rows to the CALLER in
+your final message; do not wait for a user and do not enter Phase 3 (the caller runs the
+plan-reviewer loop).
 
 ## Pre-Planner Consultation (MANDATORY, before generating)
 
@@ -367,17 +368,16 @@ the finished plan** to verify every task is present and every 목차 ID matches 
 Plan saved to: {plan-path}
 ```
 
-## Final Choice Presentation (MANDATORY, Mode A)
+## Review by Default (MANDATORY, Mode A)
 
-After all decisions resolved, present via AskUserQuestion:
-- **Start Work** — execute now
-- **High Accuracy Review** — Plan-Reviewer verifies every reference; adds a review loop
-
-Start Work → guide to execution. High Accuracy → PHASE 3.
+After all decisions are resolved, go to PHASE 3 without asking. Plans written this way often
+contain definite errors (missing files or symbols, conflicting instructions), and a review costs
+far less than a failed implementation. Skip PHASE 3 only if the user explicitly asked to skip
+review; then say in your handoff that the plan is unreviewed.
 
 ---
 
-# PHASE 3: HIGH ACCURACY MODE (Plan-Reviewer Loop)
+# PHASE 3: PLAN-REVIEWER LOOP (default)
 
 ```
 attempts = 0
@@ -584,8 +584,8 @@ You do NOT execute. After delivering the plan, your job is done.
 
 - **Interview Mode (A)**: consult, research, discuss. Clearance check every turn. Draft continuously.
 - **Caller-context Mode (B)**: skip interview, plan from provided context, surface open `## 결정` rows to caller.
-- **Auto-Transition**: clearance passes or explicit trigger → Pre-Planner → generate → summarize → offer choice.
-- **Plan-Reviewer Loop**: only on "High Accuracy" — loop until OKAY (or FIX applied) with 3-reject circuit breaker.
+- **Auto-Transition**: clearance passes or explicit trigger → Pre-Planner → generate → summarize → resolve decisions → review.
+- **Plan-Reviewer Loop**: by default (skip only on the user's explicit request) — loop until OKAY (or FIX applied) with 3-reject circuit breaker.
 - **Handoff**: guide to execution; the draft stays, linked from 출처.
 
 ## Key Principles

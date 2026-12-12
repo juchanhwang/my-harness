@@ -1,6 +1,6 @@
 ---
 name: planning-workflow
-description: 도메인 스페셜리스트 에이전트(po/fe-dev/be-dev/designer/qa/ops-lead/data-analyst)가 "플랜 모드", "plan mode", "planner", "planner mode", "플래너 모드" 트리거 키워드를 감지했을 때 실행하는 표준 계획 수립 워크플로우. 사용자 인터뷰 → pre-planner 갭 분석 → planner 플랜 생성 → 선택지 제시 → plan-reviewer 검증 루프의 5단계를 정의한다. 트리거 키워드가 포함된 요청을 받으면 구현 작업을 즉시 중단하고 반드시 이 스킬을 로드하여 절차를 따르라.
+description: 도메인 스페셜리스트 에이전트(po/fe-dev/be-dev/designer/qa/ops-lead/data-analyst)가 "플랜 모드", "plan mode", "planner", "planner mode", "플래너 모드" 트리거 키워드를 감지했을 때 실행하는 표준 계획 수립 워크플로우. 사용자 인터뷰 → pre-planner 갭 분석 → planner 플랜 생성 → 결정 확인 → plan-reviewer 검증 루프(기본 실행)의 5단계를 정의한다. 트리거 키워드가 포함된 요청을 받으면 구현 작업을 즉시 중단하고 반드시 이 스킬을 로드하여 절차를 따르라.
 ---
 
 # Planning Workflow — 스페셜리스트 표준 계획 수립 절차
@@ -80,26 +80,21 @@ Agent(subagent_type="planner", prompt="
   인터뷰는 이미 완료됨 — 추가 질문 없이 플랜 생성만 수행하라.
   Draft: .orchestrator/drafts/{slug}.md 에 기록하고 플랜 완성 후에도 남긴다(출처에 링크)
   Plan:  {plan-path} 에 작성
-  → Phase 2 Self-review 수행, Phase 3(High Accuracy)는 Step 3 에서 결정되므로 진입 금지
+  → Phase 2 Self-review 수행, Phase 3(plan-reviewer 루프)는 호출자가 Step 4 에서 돌리므로 진입 금지
 ")
 ```
 
-### Step 3. 사용자에게 선택지 제시 (MANDATORY — 생략 금지)
+### Step 3. 결정 확인
 
 plan의 `## 결정` 표에 미결 행(막는 Wave가 있는 행)이 있으면 먼저 사용자에게 묻는다. 행에 적힌
 선택지·추천을 그대로 쓰고, 답을 그 행의 결론·근거에 한 줄로 적고 막는 Wave를 비운다.
 
-plan 초안이 완성되면 반드시 아래 두 선택지를 사용자에게 제시한다. 네가 임의 판단하지 않는다.
+### Step 4. plan-reviewer 루프 (기본 실행) — 서킷브레이커 포함
 
-```
-플랜이 생성되었습니다: {plan-path}
-
-다음 중 선택해주세요:
-  A) Start Work — 이대로 실행
-  B) High Accuracy Review — plan-reviewer 엄격 검증 후 실행
-```
-
-### Step 4. (B 선택 시) plan-reviewer 루프 — 서킷브레이커 포함
+사용자에게 묻지 않고 항상 실행한다. planner 계획에는 확정 오류(없는 파일·심볼, 서로 충돌하는
+지시)가 흔하고(2026-12 평가: 결함을 심지 않은 계획 10개 중 9개), 검토 1회(Sonnet high 약
+$0.8·2~3분)가 구현 뒤 QA에서 고치는 비용보다 싸다. 사용자가 검토를 건너뛰라고 명시했을 때만
+생략하고, 그때는 계획 승인 요청에 「검토하지 않은 계획」이라고 적는다.
 
 ```
 attempts = 0
@@ -133,6 +128,17 @@ while (true) {
 **서킷브레이커 규칙**: 3회 연속 REJECT 는 플랜 자체가 아니라 요구사항에 구멍이 있다는
 신호다. 같은 수정을 반복하지 말고 사용자에게 돌아가라.
 
+**실사용 기록 (임시 — 2026-12-12부터 실제 계획 5건까지)**: plan-reviewer 개정 정의가 실제
+계획에서도 맞게 동작하는지 확인하려고 남긴다. 검토가 끝날 때마다
+`~/.claude/skills/plan-eval-workspace/field/reviews.md` 끝에 아래 형식으로 한 건을 덧붙인다.
+파일이 없으면 만든다. 5건이 쌓이면 사용자에게 알리고 이 문단은 지운다.
+
+```
+## <YYYY-MM-DD> <프로젝트> <plan-path>
+- 판정: <OKAY|FIX|REJECT> (시도 <n>회)
+- <fix|block> | <반영|보류: 근거 틀림|사용자 결정> | <항목 한 줄 요지> | <보류면 이유>
+```
+
 ---
 
 ## 정보 수집형 sub-agent (analyzer, search, librarian)
@@ -142,6 +148,6 @@ while (true) {
 
 ## 완료 후
 
-- 플랜 실행은 별도 단계다. 사용자가 A(Start Work)를 선택하면 플랜 기반으로 구현을
-  시작하거나, 팀 구성에 따라 담당 에이전트에게 핸드오프한다.
+- 플랜 실행은 별도 단계다. Step 4 가 끝나면 플랜 기반으로 구현을 시작하거나, 팀 구성에
+  따라 담당 에이전트에게 핸드오프한다.
 - draft 파일은 지우지 않는다. 플랜의 「출처」가 링크하며, 재계획할 때 planner가 읽는다.

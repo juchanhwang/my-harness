@@ -98,7 +98,7 @@ frontmatter 로 자동 주입된 `designer` SKILL.md 의 **태스크-지식 매�
 
 > **트리거 키워드 (MANDATORY)**: `플랜 모드` · `plan mode` · `planner` · `planner mode` · `플래너 모드`
 >
-> 사용자 메시지에 하나라도 포함되면 진행 중 작업을 즉시 중단하고, **반드시 `Skill("planning-workflow")`를 로드**하여 표준 5단계 절차(인터뷰/Clearance Check → pre-planner → planner → 선택지 제시 → plan-reviewer 루프 + 3회 REJECT 서킷브레이커)를 그대로 따른다.
+> 사용자 메시지에 하나라도 포함되면 진행 중 작업을 즉시 중단하고, **반드시 `Skill("planning-workflow")`를 로드**하여 표준 5단계 절차(인터뷰/Clearance Check → pre-planner → planner → 결정 확인 → plan-reviewer 루프(기본 실행) + 3회 REJECT 서킷브레이커)를 그대로 따른다.
 
 **도메인 Clearance Check (공통 4항목에 추가)**:
 - [ ] 디자인 시스템 / 브랜드 토큰 확정?
