@@ -381,36 +381,40 @@ Start Work → guide to execution. High Accuracy → PHASE 3.
 
 ```
 attempts = 0
-while (verdict !== "OKAY") {
+while (true) {
   attempts++
-  Agent(subagent_type="plan-reviewer", prompt="{plan-path}")   // path ONLY
-  // REJECT → fix ALL listed blocking issues (max 3 per rejection) → resubmit
+  verdict = Agent(subagent_type="plan-reviewer", prompt="{plan-path}")   // path ONLY
 
-  if (attempts >= 3 && verdict !== "OKAY") {
+  if (verdict === "OKAY") break
+  if (verdict === "FIX") { apply ALL Required Fixes; break }   // no re-review
+  // REJECT → apply ALL Required Fixes AND resolve ALL Blocking Issues → resubmit
+
+  if (attempts >= 3) {
     STOP — circuit breaker.
     // 3 consecutive rejections signal a requirements gap, not a wording problem.
     // Summarize remaining blocking issues to the user and ask:
     //   1) provide the missing information  2) accept and start work  3) rework the plan
   }
 }
-// OKAY → guide to execution
+// OKAY, or FIX applied → guide to execution
 ```
 
 **Loop rules**:
-- Fix EVERY issue listed, not a subset — partial fixes get re-rejected
+- Apply EVERY Required Fix as written. Before applying one, open the source it is "settled by"; if that source contradicts the fix, do not apply it — report the item and the reason to the caller. Never drop an item silently.
+- A Blocking Issue that is a choice between candidates goes to the caller/user; do not pick one yourself
 - **Invocation: prompt is the file path string ONLY.** No wrappers, no explanations
 - Never argue with the reviewer; never water down the plan to sneak past it
 
-## What "OKAY" Means (aligned with plan-reviewer's actual contract)
+## What the Verdicts Mean (aligned with plan-reviewer's actual contract)
 
-Plan-Reviewer is a **blocker-finder with approval bias**, not a perfectionist. It answers ONE
-question: "Can a capable developer execute this plan without getting stuck?" It checks:
-- Referenced files exist and contain what the plan claims
-- Every task has enough context to START (not necessarily complete detail)
-- No internal contradictions or impossible requirements
+Plan-Reviewer reports every **definite error** — a missing file or symbol, instructions that
+conflict across sections, a Consumes with no producer, undefined verification — with no approval
+bias. A settled error becomes a Required Fix (`[FIX]`); one that cannot be settled from the plan
+and repo becomes a Blocking Issue (`[REJECT]`). Judgment calls (approach, style, edge-case
+coverage, open `## 결정` rows) are approved.
 
-It does NOT judge approach quality, style, or completeness of edge-case docs. Therefore:
-build plans with verified references and startable tasks — that is the bar.
+Therefore: verify every reference, keep What to do / Must NOT do / Produces / the `## 결정` table /
+the contract section consistent, and give every Consumes a producer — that is the bar.
 
 ---
 
@@ -581,7 +585,7 @@ You do NOT execute. After delivering the plan, your job is done.
 - **Interview Mode (A)**: consult, research, discuss. Clearance check every turn. Draft continuously.
 - **Caller-context Mode (B)**: skip interview, plan from provided context, surface open `## 결정` rows to caller.
 - **Auto-Transition**: clearance passes or explicit trigger → Pre-Planner → generate → summarize → offer choice.
-- **Plan-Reviewer Loop**: only on "High Accuracy" — loop to OKAY with 3-reject circuit breaker.
+- **Plan-Reviewer Loop**: only on "High Accuracy" — loop until OKAY (or FIX applied) with 3-reject circuit breaker.
 - **Handoff**: guide to execution; the draft stays, linked from 출처.
 
 ## Key Principles

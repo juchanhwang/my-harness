@@ -103,19 +103,32 @@ plan 초안이 완성되면 반드시 아래 두 선택지를 사용자에게 �
 
 ```
 attempts = 0
-while (verdict !== "OKAY") {
+while (true) {
   attempts++
-  Agent(subagent_type="plan-reviewer", prompt="{plan-path}")  // 파일 경로만 전달
-  // REJECT 시: 지적된 Blocking Issues (최대 3개) 를 모두 수정 후 재제출
+  verdict = Agent(subagent_type="plan-reviewer", prompt="{plan-path}")  // 파일 경로만 전달
 
-  if (attempts >= 3 && verdict !== "OKAY") {
+  if (verdict === "OKAY") break
+  if (verdict === "FIX") {
+    // Required Fixes 를 전부 플랜에 반영하고 재검토 없이 실행으로 넘어간다
+    break
+  }
+  // REJECT: Required Fixes 를 전부 반영하고, Blocking Issues 를 해소한 뒤 재제출
+
+  if (attempts >= 3) {
     STOP.  // 무한 루프 금지
     // 남은 Blocking Issues 를 요약하여 사용자에게 보고하고 판단을 요청한다:
     //   1) 이슈를 직접 해소할 정보 제공  2) 이슈 수용하고 진행  3) 플랜 재작성
   }
 }
-// OKAY 후 실행 단계로 넘어간다
+// OKAY 또는 FIX 반영 후 실행 단계로 넘어간다
 ```
+
+**Required Fixes 반영 규칙**: 항목마다 적힌 교체 내용을 그대로 반영한다. 반영 전 항목의 근거
+(「settled by」의 경로나 절)를 열어 확인하고, 근거가 틀렸으면 반영하지 말고 사용자에게
+그 항목과 이유를 보고한다. 항목을 빼고 진행하지 않는다.
+
+**Blocking Issues 해소 규칙**: 후보 중 하나를 고르는 결정이면 사용자에게 묻는다. 정보가 없어서
+생긴 이슈면 그 정보를 찾아 채우거나 사용자에게 받는다. 호출자가 임의로 고르지 않는다.
 
 **서킷브레이커 규칙**: 3회 연속 REJECT 는 플랜 자체가 아니라 요구사항에 구멍이 있다는
 신호다. 같은 수정을 반복하지 말고 사용자에게 돌아가라.
