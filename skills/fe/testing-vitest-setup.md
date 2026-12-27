@@ -54,7 +54,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     exclude: ['node_modules', 'e2e/**'],
 
-    // CSS 처리 (CSS modules를 빈 객체로)
+    // CSS 처리 (CSS modules는 클래스 이름을 그대로 돌려주는 proxy가 된다)
     css: {
       modules: { classNameStrategy: 'non-scoped' },
     },
@@ -93,21 +93,31 @@ afterAll(() => server.close());
 // RTL cleanup은 `globals: true`라서 RTL이 afterEach에 자동 등록한다. 직접 호출하지 않는다.
 
 // --- next/navigation Mock ---
-vi.mock('next/navigation', () => ({
-  useRouter: vi.fn(() => ({
+vi.mock('next/navigation', async () => {
+  const actual = await vi.importActual<typeof import('next/navigation')>('next/navigation');
+  // 실제 훅처럼 매번 같은 참조를 돌려준다. 호출마다 새 객체를 만들면 이를 의존성으로 둔 effect가 렌더마다 다시 돈다
+  const router = {
     push: vi.fn(),
     replace: vi.fn(),
     back: vi.fn(),
     forward: vi.fn(),
     refresh: vi.fn(),
     prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-  useParams: vi.fn(() => ({})),
-  redirect: vi.fn(),
-  notFound: vi.fn(),
-}));
+  };
+  const searchParams = new actual.ReadonlyURLSearchParams();
+  const params = {};
+
+  return {
+    ...actual,
+    useRouter: vi.fn(() => router),
+    usePathname: vi.fn(() => '/'),
+    useSearchParams: vi.fn(() => searchParams),
+    useParams: vi.fn(() => params),
+    // 실제 구현이 예외를 던져 실행을 멈춘다. 빈 함수로 두면 다음 줄이 계속 실행된다
+    redirect: vi.fn(actual.redirect),
+    notFound: vi.fn(actual.notFound),
+  };
+});
 
 // --- window.matchMedia Mock ---
 Object.defineProperty(window, 'matchMedia', {
@@ -148,12 +158,18 @@ window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 jsdom에 없거나 Next.js 런타임에서만 존재하는 API를 참조하는 컴포넌트가
 **import/렌더 시점에 터지지 않게** 하는 것이다. 테스트의 기대값을 검증하는 용도가 아니다.
 
+예외는 `redirect`·`notFound`다. 실제처럼 예외를 던지므로 렌더 중에 호출되면 `render`가 던진다.
+`expect(() => render(<Page />)).toThrow('NEXT_REDIRECT')`로 검증하고, `notFound`는 `'NEXT_HTTP_ERROR_FALLBACK;404'`로 확인한다.
+async 함수(Server Action 등)에서는 `await expect(action()).rejects.toThrow('NEXT_REDIRECT')`로 쓴다.
+— [redirect](https://nextjs.org/docs/app/api-reference/functions/redirect), [notFound](https://nextjs.org/docs/app/api-reference/functions/not-found)
+
 행동을 트리거해야 하는 테스트(예: 스크롤 진입 시 다음 페이지 로드, 뷰포트 변경 시 레이아웃 분기)는
 이 no-op을 **테스트 파일 내에서 `vi.stubGlobal`로 오버라이드**한다:
 
 ```tsx
 // beforeEach나 it 안에서 호출한다. unstubGlobals가 각 테스트 전에 원복하므로 파일 최상위에서 부르면 사라진다
-const mockIntersectionObserver = vi.fn(function () {
+type ObserverCallback = (entries: Pick<IntersectionObserverEntry, 'isIntersecting'>[]) => void;
+const mockIntersectionObserver = vi.fn(function (_callback: ObserverCallback) {
   return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
 });
 vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
@@ -166,6 +182,7 @@ vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
 각 테스트 전에 `vi.unstubAllGlobals()`를 호출한다. 이 옵션이 없으면 한 테스트의 stub이
 다음 테스트에 누설되어 "왜 observe가 두 번 불리지?" 같은 디버깅 지옥에 빠진다.
 수동 대안: `afterEach(() => vi.unstubAllGlobals())`.
+`unstubGlobals`는 `vi.stubGlobal`만 되돌린다. `mockReturnValue`로 바꾼 `next/navigation` mock은 `mockReset()`으로 원복한다(`testing-nextjs.md` §테스트별 오버라이드).
 
 출처: Vitest `vi.stubGlobal` — https://vitest.dev/api/vi.html#vi-stubglobal
 

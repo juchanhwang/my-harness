@@ -72,7 +72,7 @@ expect(screen.getByRole('dialog', { name: '로그인' })).toBeInTheDocument();
 
 ## 2. 레이어 비중 — Testing Trophy
 
-> "Write tests. Not too many. Mostly integration." — Kent C. Dodds
+> "Write tests. Not too many. Mostly integration." — Guillermo Rauch (Kent C. Dodds의 글에서 인용)
 > (https://kentcdodds.com/blog/write-tests)
 
 Pyramid가 아닌 Trophy를 따른다. 신뢰도 대비 비용이 가장 좋은 **통합 테스트**(컴포넌트 + 훅 + MSW)에
@@ -123,7 +123,7 @@ use case 접근이 닿지 않는 코드(공용 유틸, 디자인 시스템 컴�
 | **프레임워크 기본 동작** — `next/link`가 `<a>`로 렌더되는지 | 프레임워크를 테스트하는 셈 |
 | **Third-party 라이브러리 내부 동작** | 책임 영역 밖 |
 | **한 번 쓰고 버릴 코드** — 일회성 마이그레이션, 수명 짧은 실험 | 비용 > 이익 |
-| **Server Component 자체 렌더링** | RTL 불가 → 로직 추출 후 Unit, 나머지는 E2E (`testing-nextjs.md` §Server Component) |
+| **async Server Component 자체 렌더링** | Vitest가 지원하지 않는다 → 로직 추출 후 Unit, 나머지는 E2E (`testing-nextjs.md` §Server Component) |
 
 > Must의 순수 함수·reducer 중 "어떤 입력이든 지키는 규칙"(왕복, 불변식, 멱등)이 있는 것은 예시 테스트에
 > 속성 기반 테스트를 더한다. 속성은 예시를 대체하지 않는다 — 판단 기준은 `testing-property-based.md` §1.
@@ -203,7 +203,8 @@ await user.click(button);
 ```
 
 `userEvent.setup()`을 테스트마다 한 번 호출하고 재사용한다. fake timers와 함께 쓰면
-`userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`로 넘긴다.
+`vi.useFakeTimers({ shouldAdvanceTime: true })`로 켜고, `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`로 넘긴다.
+`advanceTimers`만으로는 `await user.type()`이 끝나지 않는다 (`testing-component-patterns.md` §Debounce/Throttle 테스트).
 
 ### 비동기 UI: findBy 사용
 
@@ -222,7 +223,7 @@ expect(await screen.findByText('로딩 완료')).toBeInTheDocument();
 
 ### Custom Render Wrapper
 
-`customRender`, `AllProviders`, QueryClient 설정은 `testing-component-patterns.md` §Custom Render Wrapper 참조.
+`customRender`, `AllProviders`, QueryClient 설정은 `testing-component-patterns.md` §Custom Render Setup 참조.
 
 ***
 
@@ -252,7 +253,7 @@ it('잘못된 이메일을 입력하면 에러 메시지가 나타난다')
 |------|------|
 | `container.querySelector('.btn')` | CSS 선택자로 요소 검색 — 구현 종속 |
 | `expect(setState).toHaveBeenCalled()`, 내부 핸들러 spy | 구현 세부사항 검증 (§1). props 콜백·경계 호출 검증은 허용 |
-| `fireEvent` 사용 | userEvent로 대체 (§6) |
+| userEvent로 표현할 수 있는 상호작용에 `fireEvent` 사용 | userEvent로 대체 (§6). userEvent가 지원하지 않는 이벤트에는 `fireEvent`를 쓴다 |
 | Snapshot 남용 | 큰 스냅샷은 변경 시 무심코 update — 신뢰도 0 |
 | `render`·`userEvent` 주변의 `act()` 수동 감싸기 | RTL이 이미 감싼다. 예외: `renderHook`의 `result.current` 함수 직접 호출, `vi.advanceTimersByTime` 등 RTL을 거치지 않는 상태 변경 |
 | `vi.mock('../../components/Button')`, `vi.mock('./useModal')` | 자식 컴포넌트·내부 훅 모킹 — 통합 테스트의 의미 상실. `next/navigation` 같은 프레임워크 경계 모킹은 허용 |

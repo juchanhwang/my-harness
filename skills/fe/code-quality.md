@@ -284,9 +284,12 @@ function UserCard({ userId }: { userId: string }) {
 
 // ✅ 의도를 명시
 function UserCard({ userId, onView }: { userId: string; onView?: (id: string) => void }) {
+  // 부모가 인라인 함수를 넘겨도 리렌더마다 다시 호출되지 않는다 (React 19.2 미만이면 부모에서 useCallback으로 고정)
+  const handleView = useEffectEvent((id: string) => onView?.(id));
+
   useEffect(() => {
-    onView?.(userId);
-  }, [userId, onView]);
+    handleView(userId);
+  }, [userId]);
   // ...
 }
 ```

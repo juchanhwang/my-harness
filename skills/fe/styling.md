@@ -64,7 +64,7 @@ v3와 같은 클래스명인데 의미가 달라진 것들. v3 감각으로 쓰�
 | `bg-[--var]` | `bg-(--var)` | |
 | `border` 기본색 `gray-200` | **`currentColor`** | **regression 1순위** |
 
-`border` 기본색이 `currentColor`로 바뀌어서 `<div className="border">`는 부모 색을 따라간다. 명시적으로 `border-border`(shadcn 시맨틱) 또는 `border-gray-200`을 지정한다.
+`border` 기본색이 `currentColor`로 바뀌어서 `<div className="border">`는 부모 색을 따라간다. 명시적으로 `border-border`(shadcn 시맨틱)를 지정한다.
 
 ### 1.4 커스텀 유틸리티 — `@utility`
 
@@ -124,9 +124,9 @@ shadcn/ui는 light/dark 토글이 필요하므로 **값은 `:root`와 `.dark`에
 }
 ```
 
-**`inline`이 필수인 이유:** 없으면 Tailwind가 토큰을 번들 시점에 고정 해석해서 `.dark`의 런타임 override가 반영되지 않는다. `inline`은 "런타임에 해석하라"는 뜻이다.
+**`inline`을 쓰는 이유:** 없으면 `--color-background`의 `var(--background)`가 `:root`에서 풀려, `<html>`이 아닌 요소(`<body>` 포함)에 붙인 `.dark`가 반영되지 않는다. `inline`은 유틸리티 클래스에 토큰 변수 참조 대신 그 값(`var(--background)`)을 직접 넣으므로, 클래스를 쓴 요소에서 풀린다. ([Tailwind · Referencing other variables](https://tailwindcss.com/docs/theme#referencing-other-variables))
 
-**주의:** `:root`와 `.dark`는 `@layer base` **밖에** 둔다(shadcn v4 공식 — cascade 충돌 방지).
+**주의:** `:root`와 `.dark`는 `@layer base` **밖에** 둔다(shadcn v4 공식).
 
 신규 프로젝트는 **OKLCH** 기반을 쓴다. shadcn v4와 Tailwind v4 기본 팔레트 모두 OKLCH로 재정의되었다.
 
@@ -227,7 +227,7 @@ const reduced = useReducedMotion()
 // tailwind.config.ts
 theme: { extend: { colors: { brand: '#3b82f6' } } }
 
-// ❌ @theme에 var() 직접 — 다크 모드 미작동
+// ❌ @theme에 var() 직접 — <html>이 아닌 요소에 붙인 .dark가 반영되지 않음
 @theme { --color-background: var(--background); }
 // ✅ @theme inline { --color-background: var(--background); }
 

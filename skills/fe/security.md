@@ -21,7 +21,7 @@
 
 Next.js·React에는 인증 없이 원격 코드를 실행하는 취약점이 여러 번 나왔다. 코드가 안전해도 버전이 낮으면 뚫리므로 코드보다 먼저 확인한다.
 
-1. 새 프로젝트는 최신 안정판, 기존 프로젝트는 **쓰던 메이저의 최신 패치**를 쓴다.
+1. 새 프로젝트는 최신 안정판, 기존 프로젝트는 **지원 중인 메이저(Active LTS·Maintenance LTS)의 최신 패치**를 쓴다. 지원이 끝난 메이저는 보안 수정이 나오지 않을 수 있으므로 메이저를 올린다. 지원 여부는 [Next.js 지원 정책](https://nextjs.org/support-policy)에서 확인한다.
 2. `pnpm audit`과 [Next.js](https://github.com/vercel/next.js/security/advisories) · [React](https://github.com/facebook/react/security/advisories) 공지에서 설치된 버전이 영향 범위인지 본다.
 3. 간접 의존성은 lockfile에 옛 버전이 남을 수 있다. 특히 `sharp`(이미지 최적화)와 `react-server-dom-*`를 `pnpm why <패키지>`로 확인한다.
 
@@ -32,7 +32,7 @@ Next.js·React에는 인증 없이 원격 코드를 실행하는 취약점이 �
 | **XSS 방지** | JSX auto-escaping. `dangerouslySetInnerHTML`를 쓰지 않는 한 안전 |
 | **CSRF (Server Actions)** | `Origin` vs `Host`/`X-Forwarded-Host` 헤더 비교, POST 전용, SameSite 쿠키 |
 | **Closure 값 암호화** | Server Action closure로 캡처된 값은 AES-GCM으로 자동 암호화 |
-| **Action ID 난독화** | 소스 위치 해시로 생성, 빌드마다 재계산 |
+| **Action ID 난독화** | 암호화된 비결정적 ID. 빌드 사이에 주기적으로 재계산되고 최대 14일 캐시된다([data-security](https://nextjs.org/docs/app/guides/data-security)). 인증·인가를 대신하지 않는다 |
 | **Dead Code Elimination** | 사용되지 않는 Server Action은 클라이언트 번들에서 제거 |
 | **모듈 격리** | `server-only` 패키지를 Client Component에서 import하면 빌드 에러 |
 | **Production 에러 해싱** | Production에서 에러 메시지가 클라이언트로 노출되지 않음 |
@@ -56,7 +56,7 @@ Next.js·React에는 인증 없이 원격 코드를 실행하는 취약점이 �
 
 **Server Action은 export 시 public POST 엔드포인트가 된다.** Action ID만 있으면 누구나 직접 호출할 수 있다. "페이지에서 인증했으니 안전하다"는 **틀린 가정**이다. 페이지 인증은 UI 렌더링만 제어하며, Server Action은 별도 진입점이다.
 
-> 📎 출처: [Next.js data-security.mdx](https://nextjs.org/docs/app/guides/data-security) — "Server Action is reachable via a direct POST request, not just through your application's UI"
+> 📎 출처: [Next.js data-security.mdx](https://nextjs.org/docs/app/guides/data-security) — "[A Server Action] is reachable via a direct POST request, not just through your application's UI"
 
 ### 매 Server Action마다 실행할 5단계
 
@@ -100,20 +100,44 @@ export async function deletePost(formData: FormData): Promise<ActionResult<void>
 
 ### `.bind()` 주의
 
-Closure로 캡처된 값은 자동 암호화되지만, **`.bind(null, value)`로 전달된 값은 암호화되지 않는다.** 이는 성능 opt-out이다. 민감한 값은 closure로 전달한다.
+Closure로 캡처된 값은 자동 암호화되지만, **`.bind(null, value)`로 전달된 값은 암호화되지 않는다.**
+
+- **ID처럼 공개돼도 되는 값**은 `bind`로 넘겨도 된다. 클라이언트가 바꿔 보낼 수 있으므로 action 안에서 검증·인가한다.
+- **비밀값**은 `bind`로도 closure로도 넘기지 않고 action 안에서 다시 읽는다. 암호화에만 의존하지 않는다.
 
 ```tsx
-// ❌ bind로 전달 — 암호화되지 않음, 클라이언트에서 변조 가능
-const action = deletePost.bind(null, post.id)
+// app/posts/actions.ts
+'use server'
 
-// ✅ closure로 전달 — 자동 암호화
-const action = async (formData: FormData) => {
-  'use server'
-  return deletePost(post.id, formData)
+const UpdateTitleSchema = z.object({ postId: z.uuid(), title: z.string().min(1) })
+
+// bind로 넘긴 인자가 formData 앞에 온다
+export async function updateTitle(postId: string, formData: FormData): Promise<ActionResult<void>> {
+  const parsed = UpdateTitleSchema.safeParse({ postId, title: formData.get('title') })
+  if (!parsed.success) return { success: false, errors: { _form: ['잘못된 요청입니다'] } }
+
+  const session = await auth()
+  if (!session?.user) return { success: false, errors: { _form: ['로그인이 필요합니다'] } }
+
+  const post = await db.post.findUnique({ where: { id: parsed.data.postId } })
+  if (post?.authorId !== session.user.id) {
+    return { success: false, errors: { _form: ['권한이 없습니다'] } }
+  }
+
+  await db.post.update({ where: { id: parsed.data.postId }, data: { title: parsed.data.title } })
+  return { success: true, data: undefined }
 }
 ```
 
-> 📎 출처: Next.js Security Blog — "These are NOT encrypted"
+```tsx
+// ✅ ID는 bind로 전달 — action이 검증·인가한다
+const updateTitleAction = updateTitle.bind(null, post.id)
+
+// ❌ 비밀값을 bind로 전달 — 평문으로 클라이언트에 나간다
+const syncAction = syncPost.bind(null, apiToken)
+```
+
+> 📎 출처: [Next.js Security Blog](https://nextjs.org/blog/security-nextjs-server-components-actions) — "These are NOT encrypted" · [data-security · Closures and encryption](https://nextjs.org/docs/app/guides/data-security#closures-and-encryption) — "We don't recommend relying on encryption alone to prevent sensitive values from being exposed on the client."
 
 ***
 
@@ -165,7 +189,7 @@ export default async function AdminPage() {
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)'] }
 ```
 
-> 📎 출처: [proxy.mdx · Matcher](https://nextjs.org/docs/app/api-reference/file-conventions/proxy) — "If no `matcher` is specified, the Proxy will run on every request" · prefetch 제외(`missing` 헤더) 예시는 [CSP 가이드](https://nextjs.org/docs/app/guides/content-security-policy)
+> 📎 출처: [proxy.mdx · Matcher](https://nextjs.org/docs/app/api-reference/file-conventions/proxy) — "Without a `matcher`, Proxy runs on **every request**" · prefetch 제외(`missing` 헤더) 예시는 [CSP 가이드](https://nextjs.org/docs/app/guides/content-security-policy)
 
 ***
 
@@ -256,6 +280,8 @@ export default async function Page() {
 
 ### Nonce 기반 CSP — 엄격한 보안
 
+**nonce를 쓰는 페이지가 모두 동적 렌더링일 때만 쓴다**([이유와 확인 방법](#nonce는-동적-렌더링-전용)).
+
 ```tsx
 // proxy.ts
 export function proxy(request: NextRequest) {
@@ -295,13 +321,27 @@ export function proxy(request: NextRequest) {
 | Development | **필요** — React가 디버깅을 위해 eval 사용 | nonce 대신 사용 가능 |
 | Production | **불필요** — React/Next.js production에서 eval 미사용 | nonce 사용 시 **불필요** |
 
-**기존 문서의 `'unsafe-eval' 'unsafe-inline'` 설정은 위험하다.** CSP의 XSS 방어 효과를 무력화한다. Production에서는 nonce 기반을 사용하라.
+**기존 문서의 `'unsafe-eval' 'unsafe-inline'` 설정은 위험하다.** CSP의 XSS 방어 효과를 무력화한다. Production에서 동적으로 렌더링하는 페이지에는 nonce 기반을 사용하라.
 
-### PPR과 Nonce 비호환
+### Nonce는 동적 렌더링 전용
 
-**Partial Prerendering (PPR)과 nonce 기반 CSP는 호환되지 않는다.** 정적 셸 스크립트가 nonce에 접근할 수 없기 때문이다. `cacheComponents: true`를 켜면 PPR이 기본 동작이므로 이 제약이 앱 전체에 걸린다(`create-next-app`은 App Router에서 이 옵션을 기본으로 켠다). PPR을 사용하는 페이지는 정적 CSP(`unsafe-inline` 필요) 또는 SRI 기반 전략을 사용한다.
+**정적 페이지에는 nonce가 붙지 않는다.** HTML을 빌드 때 만들어 요청마다 바뀌는 nonce를 넣을 수 없기 때문이다. 빌드는 성공하고 `next dev`에서도 정상으로 보이지만, production에서는 스크립트가 CSP에 차단돼 하이드레이션되지 않는다. 그래서 production 빌드를 브라우저로 열어 확인한다.
 
-> 📎 출처: [Next.js CSP Guide](https://nextjs.org/docs/app/guides/content-security-policy)
+`cacheComponents`를 켜지 않은 앱에서는 `connection()`으로 페이지를 동적으로 만든다.
+
+```tsx
+// app/page.tsx
+import { connection } from 'next/server'
+
+export default async function Page() {
+  await connection() // 요청이 올 때 렌더링한다 → nonce가 붙는다
+  return <Dashboard />
+}
+```
+
+**Partial Prerendering (PPR)과 nonce 기반 CSP는 호환되지 않는다.** 정적 셸 스크립트가 nonce에 접근할 수 없기 때문이다. `cacheComponents: true`를 켜면 PPR이 기본 동작이므로 이 제약이 앱 전체에 걸린다(`create-next-app`은 App Router에서 이 옵션을 기본으로 켠다). 정적으로 두는 페이지와 PPR을 사용하는 페이지는 정적 CSP(`unsafe-inline` 필요) 또는 SRI 기반 전략을 사용한다.
+
+> 📎 출처: [Next.js CSP Guide · Static vs Dynamic Rendering with CSP](https://nextjs.org/docs/app/guides/content-security-policy#static-vs-dynamic-rendering-with-csp) — "When you use nonces in your CSP, **all pages must be dynamically rendered**."
 
 ***
 
@@ -315,7 +355,7 @@ export function proxy(request: NextRequest) {
 | **sessionStorage** | ⚠️ 탭 한정 | 임시 데이터만 (토큰 금지) |
 
 ```tsx
-// ✅ httpOnly Cookie (Next.js 16+에서 cookies()는 async)
+// ✅ httpOnly Cookie (cookies()는 Next.js 15부터 async, 16에서 동기 접근이 제거됐다)
 import { cookies } from 'next/headers'
 
 export async function setSession(token: string) {
@@ -393,8 +433,10 @@ export async function logoutAction() {
 
 ### CORS 완전 개방
 
+인증이 필요하거나 내부용인 API에 해당한다. 쿠키 없이 누구나 읽어도 되는 공개 API·폰트에는 `*`를 써도 된다([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Origin)).
+
 ```tsx
-// ❌ 모든 오리진 허용
+// ❌ 인증이 필요하거나 내부용인 API에서 모든 오리진 허용
 headers: { 'Access-Control-Allow-Origin': '*' }
 
 // ✅ 특정 도메인만
@@ -426,11 +468,11 @@ catch (error) {
 코드 생성 후 반드시 확인. 아는 것과 매번 적용하는 것은 다르다.
 
 ### Server Action 작성 시
-- [ ] 입력을 Zod로 검증했는가?
+- [ ] 입력을 Zod로 검증했는가? (`.bind()`로 받은 인자 포함)
 - [ ] `auth()`로 세션을 재검증했는가?
 - [ ] 리소스 소유권(IDOR)을 확인했는가?
 - [ ] 반환값에서 민감 필드를 제거했는가?
-- [ ] `.bind()`로 민감 값을 전달하지 않았는가? (closure 사용)
+- [ ] 비밀값을 `.bind()`나 closure로 넘기지 않았는가? (action 안에서 다시 읽기)
 
 ### 데이터 접근 시
 - [ ] DB 쿼리에 `select`로 필드를 제한했는가?

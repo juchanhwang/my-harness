@@ -128,7 +128,7 @@ function Parent() {
 Prop drilling이 발생하지만, 자식이 부모와 강하게 결합되어 있는 경우 (독립적으로 동작 불가).
 
 ```tsx
-// ❌ BAD: Header와 Sidebar가 user를 사용하지 않으면서 전달만 함
+// ❌ BAD: Layout과 Sidebar가 user를 사용하지 않으면서 전달만 함
 function App() {
   const [user, setUser] = useState(null);
   return <Layout user={user} />;
@@ -170,7 +170,7 @@ Prop drilling이 발생하고, 자식이 독립적으로 동작할 수 있는 �
 const AuthContext = createContext<AuthContextType | null>(null);
 
 function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState<User | null>(null);
   return (
     <AuthContext value={{ user, setUser }}>
       {children}

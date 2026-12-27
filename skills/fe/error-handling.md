@@ -7,7 +7,7 @@
 | 주제 | 참조 |
 |---|---|
 | 3-Layer 에러 아키텍처, Error Boundary 세분화, Mutation 에러 | [async-patterns.md](async-patterns.md) §1~4 |
-| 에러 UI — 스크린리더 공지, `role="alert"` 사용 기준 | [accessibility.md](accessibility.md) §2, §5 |
+| 에러 UI — 스크린리더 공지, `role="alert"` 사용 기준 | [accessibility.md](accessibility.md) 「aria-live 선택」, 「Form error strategy」 |
 | Server Actions 에러 반환 패턴 | [security.md](security.md) §2 |
 | 폼 검증 에러 (Zod + RHF) | [forms.md](forms.md) |
 
@@ -22,10 +22,11 @@
 
 ## 1. 에러 타입 체계
 
-API 에러를 구조화해서 UI 레이어에서 적절한 메시지를 보여줄 수 있게 한다.
+API 에러를 구조화해서 UI 레이어에서 적절한 메시지를 보여줄 수 있게 한다. 실패한 응답을 `ApiError`로 바꿔 던지는 것은 API 클라이언트다([async-patterns.md](async-patterns.md) §1).
 
 ```tsx
-class ApiError extends Error {
+// lib/api-error.ts
+export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
@@ -35,7 +36,7 @@ class ApiError extends Error {
   }
 }
 
-function getErrorMessage(error: unknown): string {
+export function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.status) {
       case 400: return '요청이 올바르지 않습니다';

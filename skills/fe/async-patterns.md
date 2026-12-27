@@ -8,7 +8,7 @@
 2. [2. Suspense 선언적 로딩 패턴](#2-suspense-선언적-로딩-패턴) — 중첩 Suspense, 섹션별 독립 로딩
 3. [3. Mutation 에러 처리](#3-mutation-에러-처리) — Toast/Alert 기반
 4. [4. Error Boundary 세분화 전략](#4-error-boundary-세분화-전략) — 배치 원칙, 재시도 fallback
-5. [5. 서버 컴포넌트 데이터 패칭](#5-서버-컴포넌트-데이터-패칭) — fetch + Promise.all 병렬화
+5. [5. 서버 컴포넌트 데이터 패칭](#5-서버-컴포넌트-데이터-패칭) — fetch + Promise.all 병렬화, `useSuspenseQuery`가 쓸 데이터 미리 채우기
 6. [6. Infinite Query / Prefetching](#6-infinite-query--prefetching)
 7. [7. 캐싱 전략 — staleTime 기준](#7-캐싱-전략--staletime-기준)
 8. [8. 비동기 패턴 결정 가이드](#8-비동기-패턴-결정-가이드)
@@ -27,6 +27,7 @@ API 클라이언트 수준에서 공통 에러를 처리한다. 인증 만료, �
 ```tsx
 // lib/api-client.ts
 import axios from 'axios';
+import { ApiError } from './api-error'; // 정의: error-handling.md §1
 
 const apiClient = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL,
@@ -45,6 +46,13 @@ function refreshOnce() {
   return refreshing;
 }
 
+// 응답을 받은 실패만 ApiError로 바꾼다. 네트워크 오류·취소는 상태 코드가 없어 그대로 전파한다
+function toApiError(error: unknown) {
+  if (!axios.isAxiosError(error) || !error.response) return error;
+  const { status, data } = error.response;
+  return new ApiError(status, data?.code ?? 'UNKNOWN', error.message);
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -52,14 +60,15 @@ apiClient.interceptors.response.use(
 
     // 401: 인증 만료 → 토큰 갱신 후 한 번만 재시도
     // _retry가 없으면 갱신 후에도 401일 때 갱신·재시도가 끝없이 반복된다
-    if (response?.status === 401 && !config._retry) {
+    // 서버에서는 갱신하지 않는다. refreshing은 모듈 변수라 여러 사용자의 요청이 갱신 하나를 함께 기다린다
+    if (typeof window !== 'undefined' && response?.status === 401 && !config._retry) {
       config._retry = true;
       try {
         await refreshOnce();
         return apiClient(config); // 원래 요청 재시도
       } catch {
         redirectToLogin();
-        return Promise.reject(error);
+        return Promise.reject(toApiError(error));
       }
     }
 
@@ -69,12 +78,14 @@ apiClient.interceptors.response.use(
     }
 
     // 나머지 에러는 상위 레이어로 전파
-    return Promise.reject(error);
+    return Promise.reject(toApiError(error));
   }
 );
 
 export default apiClient;
 ```
+
+**토큰 갱신은 브라우저에서만 한다.** 서버에서는 `refreshing`을 여러 사용자의 요청이 공유해, 다른 사용자의 갱신을 기다린 요청은 자기 토큰을 갱신하지 못하고 실패한다. 서버 컴포넌트 렌더링 중에는 갱신한 쿠키를 브라우저에 저장할 수도 없다. 서버에서 쓸 데이터는 §5처럼 가져온다.
 
 > 📎 출처: [axios · Token refresh](https://axios.rest/pages/advanced/authentication.html#token-refresh) — `_retry` 표시와 갱신 중복 방지
 
@@ -84,31 +95,31 @@ Next.js App Router를 사용하는 경우, Axios 대신 `fetch` 래퍼를 사용
 
 ```tsx
 // lib/api-client.ts
+import { ApiError } from './api-error'; // 정의: error-handling.md §1
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-  });
-
-  if (res.status === 401) {
-    redirectToLogin();
-    throw new Error('Unauthorized');
+  // init.headers는 객체·배열·Headers 인스턴스일 수 있다. 스프레드로 합치면 Headers 인스턴스의 값이 사라진다
+  const headers = new Headers(init?.headers);
+  // FormData는 브라우저가 boundary를 넣은 Content-Type을 스스로 정하므로 지정하지 않는다
+  if (!headers.has('Content-Type') && !(init?.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
   }
 
-  if (res.status >= 500) {
-    const error = new Error(`Server error: ${res.status}`);
-    reportError(error);
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null); // 에러 본문이 없거나 JSON이 아닐 수 있다
+    const error = new ApiError(res.status, body?.code ?? 'UNKNOWN', `API error: ${res.status}`);
+
+    if (res.status === 401) redirectToLogin();
+    if (res.status >= 500) reportError(error);
     throw error;
   }
 
-  if (!res.ok) {
-    throw new Error(`API error: ${res.status}`);
-  }
+  // 204는 본문이 없어 res.json()이 예외를 던진다. 호출하는 쪽은 apiFetch<void>로 쓴다
+  if (res.status === 204) return undefined as T;
 
   return res.json();
 }
@@ -116,7 +127,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export { apiFetch };
 ```
 
-> **선택 기준**: Axios는 interceptor/cancel/retry가 내장. fetch는 Next.js 캐싱(`next: { revalidate }`)과 자연스럽게 통합. 프로젝트 스택에 맞춰 선택한다.
+> **선택 기준**: Axios는 interceptor/cancel이 내장이고, 재시도는 [인터셉터로 직접 구현](https://axios.rest/pages/advanced/retry.html)한다. fetch는 Next.js 캐싱(`next: { revalidate }`)과 자연스럽게 통합. 프로젝트 스택에 맞춰 선택한다.
 
 ### Layer 2: React Query — 데이터 패칭 레벨
 
@@ -130,7 +141,6 @@ export function useOrders() {
   return useSuspenseQuery({
     queryKey: ['orders'],
     queryFn: () => apiClient.get('/orders').then(res => res.data),
-    retry: 2,
     staleTime: 30_000,
   });
 }
@@ -147,8 +157,8 @@ export function useOrders() {
 
 > **⚠️ 먼저 선택지를 확인하라.** 아래 클래스 구현은 **Next.js App Router 외부**(순수 React SPA, 섹션 단위 미세 제어) 또는 학습용 참고를 위한 것이다. 실무에서는 다음을 우선 사용한다:
 >
-> 1. **Next.js App Router** → `app/error.tsx` / `app/global-error.tsx` 파일 컨벤션. 라우트 세그먼트 자동 경계. 다시 시도는 `retry()`를 쓴다(다시 가져와서 렌더). `reset()`은 다시 가져오지 않고 에러 상태만 지운다. `retry`는 Next.js 16.3부터 정식이다. (→ [`error-handling.md`](vendor/vercel/nextjs/references/error-handling.md) 참조)
-> 2. **세그먼트 내부 섹션 경계가 필요한 경우** → [`react-error-boundary`](https://github.com/bvaughn/react-error-boundary) 라이브러리. `<ErrorBoundary>` + `useErrorBoundary()` 훅 제공, `fallbackRender`/`onReset`/`resetKeys` 등 기본 내장.
+> 1. **Next.js App Router** → `app/error.tsx` / `app/global-error.tsx` 파일 컨벤션. 라우트 세그먼트 자동 경계. 다시 시도는 `retry()`를 쓴다(다시 가져와서 렌더). `reset()`은 다시 가져오지 않고 에러 상태만 지운다. `retry`는 Next.js 16.3부터 정식이다. **TanStack Query 에러는 `retry()`만으로 복구되지 않는다.** `useQueryErrorResetBoundary()`가 주는 Query의 `reset()`을 먼저 부르고 `retry()`를 부른다. (→ [`error-handling.md`](vendor/vercel/nextjs/references/error-handling.md) 참조)
+> 2. **세그먼트 내부 섹션 경계가 필요한 경우** → [`react-error-boundary`](https://github.com/bvaughn/react-error-boundary) 라이브러리. `<ErrorBoundary>` + `useErrorBoundary()` 훅 제공, `fallbackRender`/`onReset`/`resetKeys` 등 기본 내장. 쿼리 에러를 다시 시도하려면 `onReset`에 Query의 `reset`을 넘긴다(§2 예제).
 > 3. **위 두 가지로 해결 안 되는 특수 요구**(예: 커스텀 에러 타입 분기, 외부 로거 강제 주입) → 아래 클래스 구현 참고.
 
 ```tsx
@@ -160,6 +170,7 @@ import { Component, type ReactNode } from 'react';
 interface Props {
   fallback: ReactNode | ((error: Error, reset: () => void) => ReactNode);
   children: ReactNode;
+  onReset?: () => void; // 다시 렌더링하기 직전에 부른다. 쿼리 에러는 여기에 Query의 reset을 연결한다
 }
 
 interface State {
@@ -174,6 +185,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   reset = () => {
+    this.props.onReset?.();
     this.setState({ error: null });
   };
 
@@ -211,8 +223,14 @@ function OrderList() {
 
 // ✅ 선언적 로딩 처리
 function OrderPage() {
+  // onReset에 연결하지 않으면 Query가 저장된 에러를 다시 던져, 다시 시도를 눌러도 요청이 나가지 않는다
+  const { reset } = useQueryErrorResetBoundary();
+
   return (
-    <ErrorBoundary fallback={(error, reset) => <ErrorFallback error={error} onRetry={reset} />}>
+    <ErrorBoundary
+      onReset={reset}
+      fallback={(error, retry) => <ErrorFallback error={error} onRetry={retry} />}
+    >
       <Suspense fallback={<OrderSkeleton />}>
         <OrderList />
       </Suspense>
@@ -231,12 +249,14 @@ function OrderList() {
 }
 ```
 
+> 📎 출처: [TanStack Query · Resetting Error Boundaries](https://tanstack.com/query/latest/docs/framework/react/guides/suspense#resetting-error-boundaries)
+
 ### Suspense의 장점
 
 1. **컴포넌트가 "성공 케이스"에만 집중** — 로딩/에러 처리를 상위로 위임
 2. **data가 항상 존재** — `useSuspenseQuery`는 undefined를 반환하지 않음
 3. **세분화된 로딩 경험** — Suspense 바운더리를 원하는 곳에 배치
-4. **Streaming SSR 호환** — Next.js App Router와 자연스럽게 연동
+4. **Streaming SSR 호환** — 단, Next.js App Router에서는 서버 컴포넌트가 쿼리를 미리 채워야 한다([§5](#5-서버-컴포넌트-데이터-패칭)). 채우지 않으면 첫 화면에서 같은 요청이 서버와 브라우저에서 한 번씩 나가고, 두 결과가 다르면 hydration 에러가 난다
 
 ### 중첩 Suspense 패턴
 
@@ -283,7 +303,7 @@ function useCreateOrder() {
       toast.success('주문이 생성되었습니다.');
     },
     onError: (error) => {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
+      if (error instanceof ApiError && error.status === 409) {
         toast.error('이미 처리된 주문입니다.');
       } else {
         toast.error('주문 생성에 실패했습니다. 다시 시도해주세요.');
@@ -311,13 +331,13 @@ App (최상위 Error Boundary — 앱 크래시 방지)
 
 * **독립적으로 로딩/실패할 수 있는 섹션**에는 별도 Error Boundary
 * **사용자의 다른 작업을 방해하지 않도록** 에러 범위를 최소화
-* **재시도 가능한 Error Fallback** 제공 (reset 함수 활용)
+* **재시도 가능한 Error Fallback** 제공 — 쿼리 에러는 `useQueryErrorResetBoundary`의 `reset`을 `onReset`에 연결해야 다시 요청한다(§2)
 
 ```tsx
 function ErrorFallback({ error, onRetry }: { error: Error; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-4 p-8">
-      <p className="text-gray-600">데이터를 불러오는 데 실패했습니다.</p>
+      <p className="text-muted-foreground">데이터를 불러오는 데 실패했습니다.</p>
       <button onClick={onRetry} className="btn-primary">
         다시 시도
       </button>
@@ -330,7 +350,7 @@ function ErrorFallback({ error, onRetry }: { error: Error; onRetry: () => void }
 
 ## 5. 서버 컴포넌트 데이터 패칭
 
-서버 컴포넌트에서는 TanStack Query를 쓰지 않고 **`fetch`를 직접 호출**한다. Next.js `fetch`는 캐싱(`next: { revalidate }`)과 자연스럽게 통합된다.
+서버 컴포넌트가 직접 그릴 데이터는 TanStack Query 없이 **`fetch`나 ORM·DB로 바로 가져온다**. Next.js `fetch`는 캐싱(`next: { revalidate }`)과 자연스럽게 통합된다.
 
 ```tsx
 // ✅ 병렬 페칭 — 순차 fetch(waterfall) 금지
@@ -343,6 +363,47 @@ async function DashboardPage() {
   return <DashboardView stats={stats} users={users} orders={orders} />;
 }
 ```
+
+클라이언트 컴포넌트의 `useSuspenseQuery`가 쓸 데이터는 서버 컴포넌트에서 미리 채워 `HydrationBoundary`로 넘긴다.
+
+```tsx
+// app/orders/orders-options.ts — 서버와 클라이언트가 함께 쓰므로 'use client'를 붙이지 않는다
+import { queryOptions } from '@tanstack/react-query';
+
+export const ordersOptions = () => queryOptions({ queryKey: ['orders'], queryFn: fetchOrders });
+```
+
+```tsx
+// app/orders/page.tsx — 서버 컴포넌트
+import { dehydrate, HydrationBoundary, noop } from '@tanstack/react-query';
+import { getQueryClient } from '../get-query-client'; // 정의: §9
+import { OrderPage } from './order-page'; // 'use client'. 안에서 useSuspenseQuery(ordersOptions())를 쓴다
+import { ordersOptions } from './orders-options';
+
+export default async function Page() {
+  const queryClient = getQueryClient();
+  await queryClient.query(ordersOptions()).catch(noop); // 실패하면 클라이언트 컴포넌트가 다시 요청한다
+
+  return (
+    <HydrationBoundary state={dehydrate(queryClient)}>
+      <OrderPage />
+    </HydrationBoundary>
+  );
+}
+```
+
+- **`await` 없이 스트리밍하려면** `QueryClient`의 `dehydrate.shouldDehydrateQuery`가 `pending` 쿼리도 포함하게 한다. 기본값은 성공한 쿼리만 넘긴다.
+- **`queryClient.query()`가 없는 버전**: `await queryClient.prefetchQuery(ordersOptions())`로 쓴다.
+- **로그인 쿠키가 필요한 API**: 서버의 요청에는 브라우저 쿠키가 자동으로 붙지 않는다. 넘기지 않으면 401이 나고, `.catch(noop)` 때문에 실패가 드러나지 않은 채 브라우저가 다시 요청한다. [`headers()`](https://nextjs.org/docs/app/api-reference/functions/headers)로 `cookie` 헤더를 읽어 우리 API에만 넘긴다. `cookies().toString()`은 값을 다시 URL 인코딩해 `+`·`/`·`=`가 든 토큰이 달라진다.
+
+```tsx
+const cookie = (await headers()).get('cookie') ?? ''; // import { headers } from 'next/headers'
+await queryClient
+  .query({ ...ordersOptions(), queryFn: () => apiFetch<Order[]>('/orders', { headers: { cookie } }) })
+  .catch(noop);
+```
+
+> 📎 출처: [TanStack Query · Advanced SSR](https://tanstack.com/query/latest/docs/framework/react/guides/advanced-ssr) · [Next.js · Fetching Data](https://nextjs.org/docs/app/getting-started/fetching-data)
 
 ***
 
@@ -364,18 +425,26 @@ function useInfiniteUsers() {
 ### Prefetching (hover 시)
 
 ```tsx
+import { noop } from '@tanstack/react-query';
+
 <Link
   href={`/users/${user.id}`}
   onMouseEnter={() => {
-    queryClient.prefetchQuery({
-      queryKey: ['user', user.id],
-      queryFn: () => fetchUser(user.id),
-    });
+    void queryClient
+      .query({
+        queryKey: ['user', user.id],
+        queryFn: () => fetchUser(user.id),
+      })
+      .catch(noop); // 실패해도 이동한 화면의 쿼리가 다시 요청한다
   }}
 >
   {user.name}
 </Link>
 ```
+
+`prefetchQuery`는 deprecated다. `queryClient.query()`가 없는 버전에서만 쓴다.
+
+> 📎 출처: [TanStack Query · Prefetching](https://tanstack.com/query/latest/docs/framework/react/guides/prefetching)
 
 ***
 
@@ -394,7 +463,7 @@ function useInfiniteUsers() {
 
 | 상황                | 패턴                               |
 | ----------------- | -------------------------------- |
-| 페이지 초기 데이터 로딩     | `useSuspenseQuery` + Suspense    |
+| 페이지 초기 데이터 로딩     | `useSuspenseQuery` + Suspense (Next.js는 서버에서 미리 채운다, §5) |
 | 여러 독립 섹션 로딩       | 중첩 Suspense (각 섹션별)              |
 | 사용자 액션 (생성/수정/삭제) | `useMutation` + Toast            |
 | 폼 제출              | `useMutation` + 인라인 에러           |
@@ -406,20 +475,18 @@ function useInfiniteUsers() {
 
 ## 9. React Query 설정 가이드
 
-SSR을 쓰면 `queryClient`를 파일 최상위에서 만들지 않는다. 서버에서는 모듈이 여러 요청에 재사용되어 **한 사용자의 캐시가 다른 사용자에게 보인다.** 서버는 요청마다 새로 만들고, 브라우저는 하나를 재사용한다.
+SSR을 쓰면 `queryClient`를 파일 최상위에서 만들지 않는다. 서버에서는 모듈이 여러 요청에 재사용되어 **한 사용자의 캐시가 다른 사용자에게 보인다.** 서버는 요청마다 새로 만들고, 브라우저는 하나를 재사용한다. `getQueryClient`는 서버 컴포넌트(§5)와 `Providers`가 함께 쓰므로 `'use client'`가 없는 파일에 둔다. `'use client'` 파일에서 export하면 서버 컴포넌트가 호출할 수 없다.
 
 ```tsx
-// app/providers.tsx
-'use client';
-
-import { environmentManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+// app/get-query-client.ts
+import { environmentManager, QueryClient } from '@tanstack/react-query';
 
 function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 30_000,        // 30초간 fresh. SSR에서는 0보다 커야 클라이언트가 바로 다시 요청하지 않는다
-        retry: 2,                  // 2회 재시도
+        retry: environmentManager.isServer() ? 0 : 2, // 브라우저에서 2회 재시도. 서버에서 재시도하면 그만큼 페이지 응답이 늦어진다
         refetchOnWindowFocus: false,
       },
       mutations: {
@@ -431,11 +498,19 @@ function makeQueryClient() {
 
 let browserQueryClient: QueryClient | undefined;
 
-function getQueryClient() {
+export function getQueryClient() {
   if (environmentManager.isServer()) return makeQueryClient(); // 서버: 항상 새로 만든다
   browserQueryClient ??= makeQueryClient(); // 브라우저: 첫 렌더링이 suspend돼도 같은 것을 쓴다
   return browserQueryClient;
 }
+```
+
+```tsx
+// app/providers.tsx
+'use client';
+
+import { QueryClientProvider } from '@tanstack/react-query';
+import { getQueryClient } from './get-query-client';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return <QueryClientProvider client={getQueryClient()}>{children}</QueryClientProvider>;

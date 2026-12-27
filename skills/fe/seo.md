@@ -34,30 +34,52 @@ export const metadata: Metadata = {
 
 ### 1.2 필수 항목
 
-- **title template**: 루트 layout에 `title: { default, template: '%s | 서비스명' }` — 모든 페이지가 자동으로 브랜드 접미사 + 라우트 공지([accessibility.md](accessibility.md))도 이걸로 동작
-- **description 길이**: 120-155자. 검색 결과에서 잘리지 않도록
+- **title template**: 루트 layout에 `title: { default, template: '%s | 서비스명' }` — 하위 라우트의 `title`에 브랜드 접미사가 자동으로 붙고, 라우트 공지([accessibility.md](accessibility.md))도 이걸로 동작. 같은 세그먼트인 홈(`app/page.tsx`)에는 접미사가 붙지 않으므로 `default`를 쓰거나 전체 제목을 직접 적는다
+- **description 길이**: Google에 길이 제한은 없지만 검색 결과에서는 화면 너비에 맞춰 잘린다. 핵심을 앞에 쓴다(120-155자는 경험칙)
 - **openGraph.locale**: `ko_KR` 명시. 다국어 사이트면 §1.3 hreflang 병행
 - **openGraph.images**: `1200×630` 고정, 각 페이지마다 고유 이미지
 - **twitter.card**: `summary_large_image` — 이미지 미설정 시 공유 시 빈 미리보기
-- **robots (staging/production 분기)**: `VERCEL_ENV`로 staging은 `disallow: '/'`, production만 공개
+- **staging 색인 차단**: 접근 제한(로그인·비밀번호)을 걸거나 `noindex`를 응답한다. robots.txt의 `disallow`는 크롤링만 막아, 다른 곳에서 링크되면 URL이 검색 결과에 나올 수 있다. **`noindex`와 `disallow`를 함께 쓰지 않는다** — 크롤러가 페이지를 읽지 못해 `noindex`가 무효가 된다
 
 ```tsx
-// app/robots.ts
+// next.config.ts
+import type { NextConfig } from 'next'
+// deploy-env.ts를 만들어 배포 환경 변수로 isStaging을 정한다.
+// Vercel은 VERCEL_ENV가 'preview'일 때 true, 다른 곳은 직접 정한 변수를 쓴다
+// (import 줄 끝에 주석을 붙이면 Next.js가 이 파일을 찾지 못해 빌드가 실패한다)
+import { isStaging } from './deploy-env'
+
+const nextConfig: NextConfig = {
+  // headers()는 빌드할 때 평가된다 — staging과 production을 따로 빌드해야 한다
+  async headers() {
+    if (!isStaging) return []
+    return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }]
+  },
+}
+
+export default nextConfig
+```
+
+```tsx
+// app/robots.ts — staging도 막지 않는다. 크롤러가 noindex를 읽어야 한다
+import type { MetadataRoute } from 'next'
+
 export default function robots(): MetadataRoute.Robots {
-  const isProd = process.env.VERCEL_ENV === 'production'
-  return isProd
-    ? { rules: { userAgent: '*', allow: '/' }, sitemap: 'https://example.com/sitemap.xml' }
-    : { rules: { userAgent: '*', disallow: '/' } }
+  return { rules: { userAgent: '*', allow: '/' }, sitemap: 'https://example.com/sitemap.xml' }
 }
 ```
 
+Vercel은 preview 배포에 `noindex` 헤더를 자동으로 붙인다. 단 브랜치에 연결한 커스텀 도메인(`staging.example.com`)에는 붙이지 않으므로 위 설정이 필요하다.
+
+> 📎 출처: [Google robots.txt 소개](https://developers.google.com/search/docs/crawling-indexing/robots/intro) · [Google noindex](https://developers.google.com/search/docs/crawling-indexing/block-indexing) · [Vercel · x-robots-tag](https://vercel.com/docs/headers/response-headers#x-robots-tag)
+
 ### 1.3 hreflang (`alternates.languages`)
 
-Google hreflang 가이드의 세 가지 필수 원칙:
+Google hreflang 가이드의 원칙:
 
-1. **Bidirectional 필수** — A가 B를 가리키면 B도 A를 가리켜야 한다. 누락 시 annotation 무시
-2. **언어-지역 조합** — `en-GB`처럼 ISO 639-1 언어 + ISO 3166-1 Alpha-2 지역. `EU`/`UK` 같은 region-only는 Google이 인식 못 함
-3. **`x-default` fallback** — 언어 매칭이 안 될 때 대체 URL 지정
+1. **Bidirectional 필수** — A가 B를 가리키면 B도 A를 가리켜야 한다. 누락하면 annotation이 무시될 수 있다
+2. **언어는 필수, 지역은 선택** — `en`처럼 ISO 639-1 언어만 써도 되고, `en-GB`처럼 ISO 3166-1 Alpha-2 지역을 붙여도 된다. `UK`처럼 지역만 쓰는 것은 유효하지 않다
+3. **`x-default` fallback 권장** — 언어 매칭이 안 될 때 대체 URL 지정
 
 ```tsx
 export const metadata: Metadata = {
@@ -72,9 +94,9 @@ export const metadata: Metadata = {
 }
 ```
 
-**next-intl은 hreflang을 자동 주입하지 않는다.** `[locale]` 세그먼트로 라우팅만 처리한다. `generateMetadata` 내에서 routing config의 locale 리스트를 `alternates.languages`로 직접 변환해야 한다.
+**next-intl 미들웨어는 hreflang을 `Link` 응답 헤더로 자동 제공한다.** HTML `<link>` 태그로는 나오지 않으므로 응답 헤더에서 확인한다. Metadata API로 직접 넣으려면 routing config에서 `alternateLinks: false`로 끄고, `generateMetadata`에서 locale 리스트를 `alternates.languages`로 변환한다. `localePrefix: 'never'`면 자동 제공이 꺼지므로 직접 넣는다.
 
-> 📎 출처: [Google hreflang](https://developers.google.com/search/docs/specialty/international/localized-versions)
+> 📎 출처: [Google hreflang](https://developers.google.com/search/docs/specialty/international/localized-versions) · [next-intl · alternateLinks](https://next-intl.dev/docs/routing/configuration#alternate-links)
 
 ***
 
@@ -180,7 +202,7 @@ Google이 실제로 rich result로 노출하는 타입만 가치 있다. 나머�
 
 ### schema-dts 권장
 
-Google이 **직접 유지관리**하는 schema.org TypeScript 타입 라이브러리가 있다. 다른 대안 없다.
+[`schema-dts`](https://github.com/google/schema-dts)는 schema.org 타입을 TypeScript로 제공한다. Google 조직 저장소에 있지만 Google 공식 지원 제품은 아니다.
 
 ```tsx
 import type { Article, WithContext } from 'schema-dts'
@@ -284,15 +306,18 @@ export const runtime = 'edge'
 
 // ❌ region-only hreflang
 alternates: { languages: { 'UK': '...' } }
-// ✅ 언어-지역
-alternates: { languages: { 'en-GB': '...', 'x-default': '...' } }
+// ✅ 언어 또는 언어-지역 (x-default는 권장)
+alternates: { languages: { en: '...', 'en-GB': '...', 'x-default': '...' } }
 
 // ❌ metadataBase 없이 상대 경로 — 엉뚱한 origin, 경고만 나옴
 openGraph: { images: ['/og.png'] }
 
-// ❌ CSR 전용 페이지에서 SEO 기대
+// ❌ 'use client' 파일에서 metadata export — 빌드 에러
 'use client'
-export default function Page() { /* metadata 안 먹음 */ }
+export const metadata = { title: '...' }
+// ✅ page는 Server Component로 두고 상호작용만 Client Component로 분리한다
+
+// ❌ staging을 robots.txt disallow로만 막기 — 색인을 막지 못한다 (§1.2)
 
 // ❌ 페이지마다 동일한 title/description
 ```

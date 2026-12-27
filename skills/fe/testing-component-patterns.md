@@ -25,6 +25,7 @@ RTL 컴포넌트 테스트 코드 패턴 모음.
 
 ```tsx
 // src/test-utils.tsx
+import { useState } from 'react';
 import { render, type RenderOptions } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -38,7 +39,8 @@ function createTestQueryClient() {
 }
 
 function AllProviders({ children }: { children: React.ReactNode }) {
-  const queryClient = createTestQueryClient();
+  // 렌더 중에 바로 만들면 `rerender`마다 새 클라이언트로 바뀐다
+  const [queryClient] = useState(createTestQueryClient);
   return (
     <QueryClientProvider client={queryClient}>
       {/*
@@ -60,7 +62,7 @@ function customRender(ui: React.ReactElement, options?: Omit<RenderOptions, 'wra
   return render(ui, { wrapper: AllProviders, ...options });
 }
 
-export { customRender as render };
+export { customRender as render, AllProviders };
 export { screen, within, waitFor } from '@testing-library/react';
 export { default as userEvent } from '@testing-library/user-event';
 ```
@@ -104,8 +106,18 @@ describe('LoginForm', () => {
 ### 비동기 폼 제출 (API 연동)
 
 ```tsx
+import { http, HttpResponse } from 'msw/http';
+import { delay } from 'msw/utils/delay';
+import { server } from '@/mocks/server';
+
 it('제출 중 로딩 상태가 표시되고, 성공 후 성공 메시지가 나타난다', async () => {
-  // MSW에서 POST /api/login 핸들러가 설정된 상태
+  // 응답에 지연이 없으면 click이 끝날 때 이미 처리돼 로딩 상태가 지나간다
+  server.use(
+    http.post('/api/login', async () => {
+      await delay(100);
+      return HttpResponse.json({ token: 'mock-jwt-token', user: createUser() });
+    }),
+  );
   render(<LoginForm />);
   const user = userEvent.setup();
 
@@ -302,6 +314,9 @@ describe('ErrorBoundary', () => {
 
 ```tsx
 describe('AuthGuard', () => {
+  // mockReturnValue는 다음 테스트로 새므로 setup의 구현으로 되돌린다
+  afterEach(() => { vi.mocked(useRouter).mockReset(); });
+
   it('로그인 상태이면 children을 렌더링한다', () => {
     render(
       <AuthProvider value={{ isLogin: true, user: createUser() }}>
@@ -337,8 +352,10 @@ describe('AuthGuard', () => {
 ## Debounce/Throttle 테스트
 
 ```tsx
+import { act } from '@testing-library/react';
+
 describe('SearchInput', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
   afterEach(() => { vi.useRealTimers(); });
 
   it('입력 후 300ms 후에 onSearch가 호출된다', async () => {
@@ -351,8 +368,8 @@ describe('SearchInput', () => {
     // 아직 호출되지 않음
     expect(handleSearch).not.toHaveBeenCalled();
 
-    // 300ms 경과
-    vi.advanceTimersByTime(300);
+    // 300ms 경과 — 타이머가 상태를 바꾸는 구현(useDebounce 등)도 반영되도록 act로 감싼다
+    act(() => { vi.advanceTimersByTime(300); });
 
     expect(handleSearch).toHaveBeenCalledWith('react');
     expect(handleSearch).toHaveBeenCalledOnce();
@@ -360,7 +377,9 @@ describe('SearchInput', () => {
 });
 ```
 
-> **주의**: `vi.useFakeTimers()`와 `userEvent`를 함께 쓸 때는 `advanceTimers` 옵션을 전달해야 한다.
+> **주의**: fake timers와 `userEvent`를 함께 쓸 때는 `shouldAdvanceTime: true`와 `advanceTimers` 옵션을 둘 다 준다.
+> RTL은 `user.type()` 같은 호출 뒤에 `setTimeout(0)`을 기다리는데, 전역 `jest`가 있을 때만 이 타이머를 진행시킨다.
+> Vitest에서 `advanceTimers`만 주면 `await user.type()`이 끝나지 않고 타임아웃된다. — [RTL #1197](https://github.com/testing-library/react-testing-library/issues/1197)
 
 ***
 
@@ -375,9 +394,13 @@ describe('SearchInput', () => {
 > 잊지 말 것. 동일 원칙이 `matchMedia`, `ResizeObserver`에도 적용된다.
 
 ```tsx
+import { act } from '@testing-library/react';
+
 describe('InfiniteScrollList', () => {
   // `new`로 호출되므로 화살표 함수·mockReturnValue가 아니라 function으로 만든다 (Vitest 4+)
-  const mockIntersectionObserver = vi.fn(function () {
+  // 인자 타입을 적어야 아래 `mock.calls[0]`에서 콜백을 꺼낼 수 있다
+  type ObserverCallback = (entries: Pick<IntersectionObserverEntry, 'isIntersecting'>[]) => void;
+  const mockIntersectionObserver = vi.fn(function (_callback: ObserverCallback) {
     return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
   });
 
@@ -391,9 +414,9 @@ describe('InfiniteScrollList', () => {
     // 초기 데이터 로드 확인
     expect(await screen.findByText('항목 1')).toBeInTheDocument();
 
-    // IntersectionObserver 콜백을 수동 트리거
+    // IntersectionObserver 콜백을 수동 트리거 — RTL을 거치지 않는 상태 변경이라 act로 감싼다
     const [callback] = mockIntersectionObserver.mock.calls[0];
-    callback([{ isIntersecting: true }]);
+    act(() => { callback([{ isIntersecting: true }]); });
 
     // 다음 페이지 데이터 로드 확인
     expect(await screen.findByText('항목 11')).toBeInTheDocument();

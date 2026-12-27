@@ -4,7 +4,7 @@
 
 ## 목차
 
-- [1. CI 파이프라인 구성](#1-ci-파이프라인-구성) — 실행 순서
+- [1. CI 파이프라인 구성](#1-ci-파이프라인-구성) — 태스크별 대략 시간
 - [2. Pre-commit / Pre-push](#2-pre-commit--pre-push)
 - [3. 배포 전략](#3-배포-전략)
 - [4. 환경별 설정](#4-환경별-설정)
@@ -49,12 +49,14 @@ jobs:
 
 `<최신 메이저>`는 `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name`으로 확인한 값으로 바꾼다. 옛 메이저는 지원이 끝난 Node.js로 실행돼 러너에서 막힐 수 있다.
 
-### 실행 순서 (빠른 것 먼저)
+### 태스크별 대략 시간
 
-1. **Lint** (~10초) — 문법 에러, 스타일
-2. **TypeCheck** (~30초) — 타입 에러
-3. **Test** (~1분) — 단위/통합 테스트
-4. **Build** (~2분) — 빌드 성공 확인
+- **Lint** (~10초) — 문법 에러, 스타일
+- **TypeCheck** (~30초) — 타입 에러
+- **Test** (~1분) — 단위/통합 테스트
+- **Build** (~2분) — 빌드 성공 확인
+
+`turbo run`은 적은 순서와 관계없이 태스크를 병렬로 돌린다. 순서가 필요하면 `turbo.json`의 `dependsOn`으로 잇거나 별도 step으로 나눈다. — [Running tasks](https://turborepo.com/docs/crafting-your-repository/running-tasks)
 
 ***
 
@@ -183,9 +185,9 @@ Vercel이 아닌 CI에서 Vercel Remote Cache를 사용하려면 **두 환경변
 |---|---|
 | `TURBO_REMOTE_CACHE_READ_ONLY` | PR 빌드에서 캐시 오염 방지 (읽기만) |
 | `TURBO_REMOTE_ONLY` | 로컬 캐시 무시, Remote Cache만 사용 |
-| `TURBO_REMOTE_CACHE_SIGNATURE_KEY` | HMAC-SHA256 아티팩트 서명 |
+| `TURBO_REMOTE_CACHE_SIGNATURE_KEY` | HMAC-SHA256 아티팩트 서명. `turbo.json`에 `remoteCache.signature: true`도 필요하다 |
 
-→ PR 빌드에 `TURBO_REMOTE_CACHE_READ_ONLY=1`을 두면 main 브랜치 빌드만 쓰기 권한을 가진다.
+→ PR 빌드에 `TURBO_REMOTE_CACHE_READ_ONLY=1`을 두면 CI에서는 push 빌드(1장 예제에서는 main·dev)만 Remote Cache에 쓴다.
 
 출처: [Turborepo Docs · System Environment Variables](https://turborepo.com/docs/reference/system-environment-variables)
 

@@ -29,11 +29,11 @@
 ```
 이 상태는 서버 데이터인가?
 ├── Yes → TanStack Query
-└── No → 여러 컴포넌트가 공유하는가?
-    ├── Yes → URL에 반영되어야 하는가?
-    │   ├── Yes → URL 상태 (searchParams)
-    │   └── No → Zustand (전역)
-    └── No → useState/useReducer (로컬)
+└── No → URL에 반영되어야 하는가? (새로고침·공유 시 유지, §4)
+    ├── Yes → URL 상태 (searchParams)
+    └── No → 여러 컴포넌트가 공유하는가?
+        ├── Yes → Zustand (전역)
+        └── No → useState/useReducer (로컬)
 ```
 
 ***
@@ -73,9 +73,9 @@ export const useSettingsStore = create<SettingsState>()(
 ```
 
 - **`persist`에 토큰·세션·개인정보를 넣지 않는다.** 기본 저장소가 `localStorage`라 XSS 한 번이면 모두 읽힌다. 세션은 서버가 `httpOnly` 쿠키로 관리하고([security.md §6](security.md#6-인증-토큰-저장)), 로그인한 사용자 정보는 서버 상태이므로 TanStack Query로 다룬다.
-- **SSR(Next.js)에서는 `skipHydration: true`를 켜고** 마운트 뒤 `useEffect`에서 `useSettingsStore.persist.rehydrate()`를 부른다. 그러지 않으면 저장된 값과 서버 HTML이 달라 hydration 에러가 난다.
+- **SSR(Next.js)에서는 `skipHydration: true`를 켜고** 마운트 뒤 `useEffect`에서 `useSettingsStore.persist.rehydrate()`를 부른다(공식 권장). 이 설정 없이 렌더 중에 `useSettingsStore.getState()`로 저장값을 읽으면 서버 HTML과 달라 hydration 에러가 난다. 훅 selector로 읽으면 에러는 나지 않는다. 어느 쪽이든 첫 화면은 초기값이었다가 저장값으로 바뀐다.
 
-> 📎 출처: [Zustand · persist](https://zustand.docs.pmnd.rs/reference/middlewares/persist) · [OWASP · HTML5 Security (Local Storage)](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)
+> 📎 출처: [Zustand · persist](https://zustand.docs.pmnd.rs/reference/middlewares/persist) · [Zustand · SSR and hydration](https://zustand.docs.pmnd.rs/learn/guides/ssr-and-hydration) · [OWASP · HTML5 Security (Local Storage)](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)
 
 ### Selector 패턴 — 불필요한 리렌더링 방지
 
@@ -186,8 +186,9 @@ function useToggleFavorite() {
       await queryClient.cancelQueries({ queryKey: ['products'] });
       const previous = queryClient.getQueryData(['products']);
 
-      queryClient.setQueryData(['products'], (old: Product[]) =>
-        old.map(p =>
+      // 캐시가 비어 있으면 old는 undefined다. ?.가 없으면 여기서 예외가 나 요청이 나가지 않는다
+      queryClient.setQueryData(['products'], (old: Product[] | undefined) =>
+        old?.map(p =>
           p.id === productId ? { ...p, isFavorite: !p.isFavorite } : p
         )
       );
@@ -247,7 +248,7 @@ function ProductList() {
 
 ### `nuqs` 없이 — Next.js App Router 기본 API로 구현
 
-라이브러리 추가를 피할 때는 `useSearchParams` + `useRouter`로 직접 훅을 만든다.
+라이브러리 추가를 피할 때는 `useSearchParams` + `useRouter`로 직접 훅을 만든다. 정적 페이지에서는 이 훅을 쓰는 컴포넌트를 `<Suspense>`로 감싼다. 감싸지 않으면 `next build`가 실패한다([Next.js · useSearchParams](https://nextjs.org/docs/app/api-reference/functions/use-search-params)).
 
 ```tsx
 'use client';
@@ -342,7 +343,7 @@ function orderReducer(state: OrderState, action: OrderAction): OrderState {
 
 이 패턴의 장점:
 
-* **타입 안전**: TypeScript가 잘못된 상태 전이를 컴파일 타임에 잡아줌
+* **타입 안전**: 없는 액션과, 현재 상태에 없는 데이터를 쓰는 전이를 컴파일 타임에 잡아줌. 지금 상태에 맞지 않는 액션을 dispatch하는 것은 못 잡으므로 reducer의 `status` 가드가 런타임에 무시하게 한다
 * **예측 가능**: 어떤 상태에서 어떤 액션이 가능한지 명확
 * **디버깅 용이**: 상태 전이 로그로 문제 추적 가능
 
@@ -443,11 +444,11 @@ export function CreateBrandForm() {
 
   return (
     <form action={action}>
-      {failed?.errors._form && <p role="alert" className="text-red-500">{failed.errors._form[0]}</p>}
+      {failed?.errors._form && <p role="alert" className="text-destructive">{failed.errors._form[0]}</p>}
       <input name="name" defaultValue={failed?.values?.name} />
-      {failed?.errors.name && <p className="text-red-500">{failed.errors.name[0]}</p>}
+      {failed?.errors.name && <p className="text-destructive">{failed.errors.name[0]}</p>}
       <input name="domain" defaultValue={failed?.values?.domain} />
-      {failed?.errors.domain && <p className="text-red-500">{failed.errors.domain[0]}</p>}
+      {failed?.errors.domain && <p className="text-destructive">{failed.errors.domain[0]}</p>}
       <button disabled={isPending}>
         {isPending ? '생성 중...' : '브랜드 생성'}
       </button>

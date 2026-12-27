@@ -43,7 +43,7 @@ Sentry.init({
 export const onRequestError = Sentry.captureRequestError;
 ```
 
-**`dataCollection`을 서버·클라이언트의 `Sentry.init`에 모두 적는다.** Sentry 11부터 이 옵션을 비우면 사용자 정보·쿠키·요청/응답 본문·DB 쿼리 값을 **기본으로 수집한다**(10까지는 `sendDefaultPii`를 켜야 했다).
+**`dataCollection`을 서버·클라이언트의 `Sentry.init`에 모두 적는다.** Sentry 11부터 이 옵션을 비우면 사용자 정보·쿠키·요청/응답 본문·DB 쿼리 값·생성형 AI 입출력·큐 작업 인자를 **기본으로 수집한다**(10까지는 서버 쿠키를 빼면 `sendDefaultPii`를 켜야 했다).
 
 ```ts
 dataCollection: {
@@ -51,8 +51,12 @@ dataCollection: {
   cookies: false,
   httpBodies: [],
   databaseQueryData: false, // 서버
+  genAI: { inputs: false, outputs: false },
+  queues: false,
 },
 ```
+
+헤더·URL 쿼리 파라미터·GraphQL 변수는 위 설정으로 꺼지지 않는다. 이것까지 제한하려면 v11 마이그레이션 문서의 `preserves the v10 default` 예제를 따른다.
 
 > 📎 출처: [Sentry · Next.js 설정](https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/) · [v11 마이그레이션](https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md)
 
@@ -135,7 +139,11 @@ export const CLSThresholds: MetricRatingThresholds = [0.1, 0.25];
 
 > "INP will officially become a Core Web Vital and replace FID on March 12"
 >
-> "FID will be removed from Google Search Console as soon as INP becomes a Core Web Vital on March 12. ... developers will have until **September 9, 2024** to transition over to INP."
+> "FID will be removed from Google Search Console as soon as INP becomes a Core Web Vital on March 12."
+>
+> — [web.dev Blog · INP on March 12](https://web.dev/blog/inp-cwv-march-12)
+
+> "developers will have until September 9, 2024 to transition over to INP."
 >
 > — [web.dev Blog · INP launch](https://web.dev/blog/inp-cwv-launch)
 
@@ -157,13 +165,13 @@ export const CLSThresholds: MetricRatingThresholds = [0.1, 0.25];
 | **단점** | 실제 사용자 분포 미반영 | 디버깅 어려움, 데이터 수집 시간 필요 |
 | **대표 도구** | Lighthouse, WebPageTest, PSI Lab | CrUX, Search Console, RUM 솔루션 |
 
-→ **CI 게이트는 Lab**, **제품 결정은 Field**로 한다. INP/CLS는 사용자 상호작용 후에야 측정되므로 Lab 단독으로는 정확도가 낮다.
+→ **CI 게이트는 Lab**, **제품 결정은 Field**로 한다. INP는 상호작용이 있어야 측정되고, Lab의 CLS는 로드 중에 생긴 이동만 잡으므로 Lab만으로 판단하지 않는다.
 
 ### 2.3 Next.js — `useReportWebVitals`로 직접 RUM 구축
 
 Next.js는 `next/web-vitals`에서 `useReportWebVitals` 훅을 제공한다.
 
-> "Since the `useReportWebVitals` hook requires the `'use client'` directive, the most performant approach is to create a separate component that the root layout imports. This confines the client boundary exclusively to the `WebVitals` component."
+> "Since the `useReportWebVitals` hook must be used in a Client Component, create a separate file for the `WebVitals` component with `'use client'` at the top, before any imports. Import this component into the root layout to keep the client boundary limited to this module and its imports."
 >
 > — [Next.js Docs · useReportWebVitals](https://nextjs.org/docs/app/api-reference/functions/use-report-web-vitals)
 
@@ -205,7 +213,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
 #### 핵심 함정 — 콜백 참조 안정화
 
-> "New functions passed to `useReportWebVitals` are called with the available metrics up to that point. To prevent reporting duplicated data, ensure that the callback function reference does not change."
+> "New functions passed to `useReportWebVitals` are called with the available metrics up to that point. To prevent reporting duplicated data, ensure that the callback function reference does not change (as shown in the code examples below)."
 >
 > — [Next.js Docs · useReportWebVitals](https://nextjs.org/docs/app/api-reference/functions/use-report-web-vitals)
 
@@ -266,10 +274,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 | **Lighthouse** (DevTools / CLI) | Lab only | 로컬 디버깅, CI 게이트 |
 | **PageSpeed Insights** | Lab + Field (CrUX) | 배포 후 실 사용자 데이터 확인 |
 | **Chrome DevTools · Performance** | Lab | 프로파일링, INP 디버깅 |
-| **CrUX (Chrome UX Report)** | Field only | 28일 이동 평균, 도메인 단위 |
+| **CrUX (Chrome UX Report)** | Field only | 28일 이동 평균, 페이지(URL)·origin 단위 |
 | **React DevTools Profiler** | Lab | 컴포넌트 리렌더 디버깅 |
 
-> Lighthouse는 합성 측정이라 INP를 정확히 잡지 못한다. INP/CLS의 진짜 값은 **반드시 Field 데이터** (Speed Insights, CrUX, 직접 RUM)로 확인한다.
+> Lighthouse 기본 측정은 상호작용 없이 페이지 로드만 보므로 INP를 재지 못한다. INP/CLS의 진짜 값은 **반드시 Field 데이터** (Speed Insights, CrUX, 직접 RUM)로 확인한다.
 
 ***
 
@@ -297,8 +305,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 ### 4.1 클라이언트 vs 서버
 
 ```ts
-// 클라이언트 — Sentry로
-console.error는 production에서는 노이즈만 추가한다. Sentry로 보낸다.
+// 클라이언트 — Sentry로. §1.1 설정에서 console.error는 breadcrumb으로만 남고 에러 이벤트로 전송되지 않는다
+Sentry.captureException(error);
 
 // 서버 — 구조화된 로그
 import pino from 'pino';
@@ -330,7 +338,7 @@ logger.error({ err, orderId }, 'Order processing failed');
 - **알림만 받고 아무도 안 봄** — 담당자/로테이션을 정하라.
 - **`useReportWebVitals` 콜백을 인라인 함수로 전달** — 매 렌더마다 새 참조 → 중복 보고 발생.
 - **FID 추적 유지** — 2024-03-12에 INP로 대체됨. 대시보드/알람을 INP로 교체.
-- **Lighthouse 점수만 보고 INP가 좋다고 판단** — Lab은 사용자 상호작용을 시뮬레이션하지 않는다. Field 데이터로 확인.
+- **Lighthouse 점수만 보고 INP가 좋다고 판단** — Lighthouse 기본(페이지 로드) 측정에는 상호작용이 없다. Field 데이터로 확인.
 - **개발 모드에서 Speed Insights 검증** — `@vercel/speed-insights`는 dev 모드에서 데이터를 전송하지 않는다.
 
 ***

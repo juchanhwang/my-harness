@@ -71,7 +71,8 @@ export const handlers = [
   }),
 
   // POST 요청
-  http.post('/api/users', async ({ request }) => {
+  // 두 번째 제네릭이 요청 body 타입이다. 없으면 body를 펼치거나 구조 분해할 때 타입 오류가 난다
+  http.post<never, { name: string; email: string }>('/api/users', async ({ request }) => {
     const body = await request.json();
     return HttpResponse.json(
       { id: '3', ...body },
@@ -121,7 +122,7 @@ export const userHandlers = [
     return HttpResponse.json(createUser({ id: params.id as string }));
   }),
 
-  http.post('/api/users', async ({ request }) => {
+  http.post<never, { name: string; email: string }>('/api/users', async ({ request }) => {
     const body = await request.json();
     return HttpResponse.json(createUser(body), { status: 201 });
   }),
@@ -212,7 +213,7 @@ import { delay } from 'msw/utils/delay';
 it('로딩 중 스켈레톤이 표시된다', async () => {
   server.use(
     http.get('/api/users', async () => {
-      await delay(1000); // 1초 지연
+      await delay(100); // waitFor의 기본 타임아웃(1000ms)보다 짧게 둔다
       return HttpResponse.json(createUsers(5));
     }),
   );
@@ -284,7 +285,7 @@ describe('UserProfile', () => {
 ```tsx
 // 인증 관련 핸들러
 export const authHandlers = [
-  http.post('/api/login', async ({ request }) => {
+  http.post<never, { email: string; password: string }>('/api/login', async ({ request }) => {
     const { email, password } = await request.json();
 
     if (email === 'test@example.com' && password === 'password123') {
@@ -328,6 +329,7 @@ export interface User {
   name: string;
   email: string;
   role: 'admin' | 'member';
+  createdAt: string;
 }
 
 export interface ApiError {

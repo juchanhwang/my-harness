@@ -25,7 +25,9 @@
 
 성능 관점에서 `'use client'`를 다루는 이유는 하나다: **경계 위치가 client bundle 크기를 직접 결정**한다.
 
-> "`'use client'` is used to declare a **boundary** between the Server and Client module graphs. Once a file is marked with `'use client'`, **all its imports and child components are considered part of the client bundle**."
+> "`"use client"` is used to declare a **boundary** between the Server and Client module graphs (trees)."
+>
+> "Once a file is marked with `"use client"`, **all of its imports and the components it directly renders are included in the client bundle**."
 >
 > — [Next.js Docs · Server and Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components)
 
@@ -33,7 +35,7 @@
 
 공식 권고: "`ThemeProvider`가 `<html>` 전체가 아니라 `{children}`만 감싸도록 해서 Next.js가 Server Components의 static 부분을 최적화하기 쉽게 만들어라."
 
-→ 최상위 layout이 `'use client'`가 되면 **하위 트리 전체가 client bundle**에 들어간다. Provider는 필요한 가장 깊은 지점에 둔다.
+→ 최상위 layout이 `'use client'`가 되면 **layout이 import하는 모듈과 직접 렌더하는 컴포넌트가 모두 client bundle**에 들어간다. `children`으로 받은 Server Component(page 등)는 들어가지 않는다. Provider는 필요한 가장 깊은 지점에 둔다.
 
 ### 성능 관점 요약
 
@@ -114,9 +116,14 @@ export default function Layout({ children }) {
 
 ### HTTP 계약 주의
 
-> "Once streaming begins, the HTTP response headers (including the status code) have already been sent. **You cannot change the status code or headers after streaming starts.**"
+> "Once streaming begins, the HTTP response headers (including the status code) have already been sent to the client. **You cannot change the status code or headers after streaming starts.**"
 
-→ `notFound()`/`redirect()`는 dynamic API await **이전에** 실행되어야 한다. streaming 시작 후엔 client-side redirect로 degrade된다.
+→ `notFound()`·`redirect()`가 404·307 상태 코드로 나가려면 스트리밍이 시작되기 전에 실행되어야 한다. 시작된 뒤에는 200 응답이 유지되고, `notFound()`는 `noindex` 메타 태그를 넣고, `redirect()`는 클라이언트 이동이 된다.
+
+- **`cacheComponents`가 꺼져 있으면** Suspense 경계(`loading.tsx` 포함)보다 위에서 호출한다. `await` 뒤에 있어도 된다.
+- **`cacheComponents`가 켜져 있으면** 경계 위에서 호출해도 요청 시점에는 200이 먼저 나간다. 요청 시점의 404·redirect 상태 코드가 필요하면 [Proxy](https://nextjs.org/docs/app/api-reference/file-conventions/proxy)나 `next.config.js`의 [redirects](https://nextjs.org/docs/app/api-reference/config/next-config-js/redirects)로 낸다.
+
+> 📎 출처: [Next.js Docs · Streaming · Status codes](https://nextjs.org/docs/app/guides/streaming#status-codes)
 
 ***
 
@@ -130,7 +137,7 @@ export default function Layout({ children }) {
 **이 문서에서 기억할 SSR 런타임 관점 3가지**:
 
 1. **LCP 이미지는 lazy-load 금지** — "Never lazy-load your LCP image" ([web.dev · Optimize LCP](https://web.dev/articles/optimize-lcp)). `<Suspense>` 안에 두는 것도 같은 효과이므로 LCP 요소는 static shell에 둔다.
-2. **Image는 `width`/`height` 또는 `fill + sizes`** — 둘 중 하나 없이는 CLS를 막지 못한다.
+2. **Image는 `width`/`height`, 정적 import, `fill` 중 하나** — 모두 없으면 CLS를 막지 못한다. `fill`에는 `sizes`도 줘서 필요 이상으로 큰 이미지를 받지 않게 한다.
 3. **Font는 `next/font`로 자동 self-hosting** — `adjustFontFallback` (기본 `true`)이 CLS를 방지하므로 끄지 않는다. Google Fonts를 `<link>`로 가져오지 않는다.
 
 > 📎 상세: [next-assets.md](next-assets.md) · `priority` prop deprecation, `preload` / `fetchPriority` 분기, `adjustFontFallback` 원리, preload 범위, CLS 방어 체크리스트
@@ -139,7 +146,7 @@ export default function Layout({ children }) {
 
 ## ❌ 안티패턴
 
-- **`'use client'`를 root layout에 추가** — 전체 트리가 client bundle에 들어간다. boundary는 가능한 한 깊게.
+- **`'use client'`를 root layout에 추가** — layout이 import하고 직접 렌더하는 것이 모두 client bundle에 들어간다(`children`은 제외). boundary는 가능한 한 깊게.
 - **Layout·Navigation을 `<Suspense>` 안에 두기** — 하위 페이지가 suspend될 때마다 사이드바·헤더가 언마운트되어 애니메이션 컨텍스트·포커스·스크롤이 초기화된다. 항상 유지되어야 하는 셸은 경계 밖에, `<Suspense>`는 데이터를 기다리는 컴포넌트 바로 위에 둔다 ([debugging.md §5](debugging.md) 사례)
 - **dynamic API를 layout 상단에서 `await`** — static shell이 사라지고 전체 트리가 dynamic. `<Suspense>` 안으로 push down한다.
 - **LCP 이미지에 lazy loading** — `loading='lazy'`나 `<Suspense>` 안에 두면 LCP가 망가진다. LCP 요소는 static shell에 둔다.

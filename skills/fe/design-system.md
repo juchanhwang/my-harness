@@ -54,17 +54,18 @@ function Switch({ checked, onChange, label }: SwitchProps) {
   return (
     <label className="flex items-center gap-2">
       <button
+        type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={cn(
           'relative h-6 w-11 rounded-full transition-colors',
-          checked ? 'bg-blue-500' : 'bg-gray-300'
+          checked ? 'bg-primary' : 'bg-input'
         )}
       >
         <span className={cn(
-          'absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform',
-          checked && 'translate-x-5'
+          'absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-background transition-transform dark:bg-foreground',
+          checked && 'translate-x-5 dark:bg-primary-foreground'
         )} />
       </button>
       <span>{label}</span>
@@ -79,30 +80,34 @@ function Switch({ checked, onChange, label }: SwitchProps) {
 
 ```tsx
 // Compound Component
-function Card({ children, className }: PropsWithChildren<{ className?: string }>) {
-  return <div className={cn('rounded-lg border bg-white p-6', className)}>{children}</div>;
+export function Card({ children, className }: PropsWithChildren<{ className?: string }>) {
+  return (
+    <div className={cn('rounded-lg border border-border bg-card p-6 text-card-foreground', className)}>
+      {children}
+    </div>
+  );
 }
 
-Card.Header = function CardHeader({ children }: PropsWithChildren) {
-  return <div className="mb-4 border-b pb-4">{children}</div>;
-};
+export function CardHeader({ children }: PropsWithChildren) {
+  return <div className="mb-4 border-b border-border pb-4">{children}</div>;
+}
 
-Card.Title = function CardTitle({ children }: PropsWithChildren) {
+export function CardTitle({ children }: PropsWithChildren) {
   return <h3 className="text-lg font-semibold">{children}</h3>;
-};
+}
 
-Card.Content = function CardContent({ children }: PropsWithChildren) {
+export function CardContent({ children }: PropsWithChildren) {
   return <div>{children}</div>;
-};
+}
 
 // 사용
 <Card>
-  <Card.Header>
-    <Card.Title>주문 상세</Card.Title>
-  </Card.Header>
-  <Card.Content>
+  <CardHeader>
+    <CardTitle>주문 상세</CardTitle>
+  </CardHeader>
+  <CardContent>
     <OrderDetails order={order} />
-  </Card.Content>
+  </CardContent>
 </Card>
 ```
 
@@ -118,10 +123,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-blue-500 text-white hover:bg-blue-600',
-        secondary: 'bg-gray-100 text-gray-900 hover:bg-gray-200',
-        ghost: 'hover:bg-gray-100',
-        destructive: 'bg-red-500 text-white hover:bg-red-600',
+        primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+        ghost: 'hover:bg-accent hover:text-accent-foreground',
+        destructive: 'bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60',
       },
       size: {
         sm: 'h-8 px-3 text-sm',
@@ -184,19 +189,63 @@ components/
 /* globals.css */
 @import "tailwindcss";
 
+/* dark: 클래스가 OS 설정이 아니라 .dark를 따르게 한다 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* 테마에 따라 바뀌는 값 */
 :root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
   --primary: oklch(0.55 0.22 263);
   --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
   --radius: 0.625rem;
 }
 .dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
   --primary: oklch(0.65 0.19 260);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
 }
 
+/* 여기에 연결하지 않으면 bg-card 같은 클래스가 생기지 않는다 */
 @theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);                        /* bg-primary, text-primary */
   --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
   --radius-lg: var(--radius);                             /* rounded-lg */
 }
 

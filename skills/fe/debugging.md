@@ -25,7 +25,8 @@
 | `SyntaxError: Unexpected '<' … not valid JSON` | HTML 응답을 `JSON.parse` | **잘못된 URL** — 404 페이지를 받고 있다 |
 | `TypeError: Cannot read properties of undefined` | null/undefined 속성 접근 | 객체 존재 여부, API 응답 구조, `await` 누락 |
 | `TypeError: x is not a function` | 함수 아닌 값 호출 | default vs named import, 반환 타입 |
-| `ReferenceError: x is not defined` | 식별자 없음 | 미선언, TDZ(선언 전 접근), 스코프 |
+| `ReferenceError: x is not defined` | 식별자 없음 | 미선언, 스코프 |
+| `ReferenceError: Cannot access 'x' before initialization` | TDZ — 초기화 전에 접근 | `let`·`const`·`class` 선언 순서, 모듈 순환 import. Safari 문구는 `Cannot access uninitialized variable.` |
 | `TypeError: Failed to fetch` / `Load failed` | **네트워크 단계** 실패 | CORS·인증서·CSP·확장 프로그램. 4xx/5xx가 아니다 |
 | `Cannot use import statement outside a module` | ESM/CJS 혼재 | `package.json` `"type"`, `.mjs`/`.cjs` |
 
@@ -78,12 +79,12 @@
 |---|---|---|
 | 빠른 스크롤·연타에 요청 중복 | `setState(true)`는 다음 렌더까지 반영 안 됨 + 콜백의 **stale closure** | 실행 제어 플래그는 `useRef`. 무한 스크롤은 `useInfiniteQuery` |
 | 오래 켜두면 메모리가 계속 는다 | WebSocket·`setInterval`·리스너 **cleanup 누락**, 배열 무한 누적 | Effect마다 `close()`/`clearInterval()`/`removeEventListener()`, 데이터 `slice(-N)`. 실시간 페이지는 30분 켜두고 테스트 |
-| 페이지 전환 시 사이드바 상태·애니메이션이 깨짐 | `<Suspense>`가 **Layout 전체**를 감싸 suspend마다 셸이 언마운트 | Suspense는 데이터를 기다리는 컴포넌트 바로 위에. Layout·Nav는 경계 밖 |
+| 페이지 전환 시 사이드바 애니메이션이 깨짐 | `<Suspense>`가 **Layout 전체**를 감싸 Transition이 아닌 업데이트로 다시 suspend될 때마다 셸이 fallback으로 가려짐(`display: none`, layout Effect 정리). state는 유지된다 | Suspense는 데이터를 기다리는 컴포넌트 바로 위에. Layout·Nav는 경계 밖 |
 | 폼 제출 눌러도 무반응, 에러도 없음 | Zod 검증 실패 → RHF가 `onSubmit`을 호출하지 않음 | `handleSubmit(onSubmit, onError)` — [forms.md](forms.md) |
 | `x.some is not a function` | `useQuery<Res, Err, T[]>` 제네릭으로 **배열 단언**, 실제는 객체. `\|\| []` 폴백이 가림 | `select`로 실제 변환. 폴백 제거하고 재현 |
 | 드래그·애니메이션이 모바일 프로덕션에서만 버벅임 | 터치마다 `setState` → CSS-in-JS 스타일 재생성 → **스타일 재계산 병목** | 드래그 중 `ref.current.style.transform` 직접 조작, 스냅 시만 `setState`. 실기기로 측정 |
 | 서버로 보낸 ID 끝자리가 바뀜 | `Number()` 변환 — `MAX_SAFE_INTEGER` 초과 정밀도 손실 | query param·서버 ID는 **string 유지**, 연산 필요 시 `BigInt` |
-| 두 UI 라이브러리 컴포넌트가 서로 간섭(ESC·포커스) | 공통 내부 패키지의 **중복 버전** → 레이어 스택이 둘 | `pnpm list <pkg>` 확인 → `overrides`로 단일화 (pnpm은 `pnpm-workspace.yaml`의 `overrides`, npm은 `package.json`의 `overrides`) |
+| 두 UI 라이브러리 컴포넌트가 서로 간섭(ESC·포커스) | 공통 내부 패키지의 **중복 버전** → 레이어 스택이 둘 | `pnpm why <pkg>`로 버전이 둘인지 확인(`pnpm list <pkg>`는 기본이 직접 의존성만) → `overrides`로 단일화 (pnpm은 `pnpm-workspace.yaml`의 `overrides`, npm은 `package.json`의 `overrides`) |
 
 **격리 휴리스틱**
 - "정상인 페이지와 정확히 뭐가 다른가?" — 조건을 하나씩 껐다 켠다

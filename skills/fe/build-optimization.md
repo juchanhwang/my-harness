@@ -65,15 +65,19 @@ React 18의 streaming SSR 이후 `React.lazy + Suspense`는 서버에서 정상 
 - `next/dynamic`의 `loading` 옵션이 Suspense fallback을 호출에 묶어준다 → 별도 `<Suspense>` 래핑 불필요
 - `next/dynamic`은 app/pages 양쪽에서 동일 동작 → incremental migration에 적합
 
-→ 기본은 `next/dynamic`. `ssr: false`가 필요하거나 `loading`을 한 호출에 묶고 싶을 때 선택 이유가 명확하다. SSR이 필요 없거나 하나의 `<Suspense>`로 여러 lazy 컴포넌트를 묶고 싶으면 `React.lazy`가 더 자연스럽다.
+→ 기본은 `next/dynamic`. `ssr: false`가 필요하거나 `loading`을 한 호출에 묶고 싶을 때 선택 이유가 명확하다. 하나의 `<Suspense>`로 여러 lazy 컴포넌트를 묶고 싶으면 `React.lazy`가 더 자연스럽다.
 
 > **공식 문서가 직접 비교하지 않는 것**: "`loading` 옵션 vs `<Suspense fallback>` 선택 기준"은 Next.js/React 공식 문서 어디에도 비교 진술이 없다. 위의 선택 지침은 인용된 사실 3가지에서 **추론**한 것이다.
 
 ***
 
-### 1.3 공식이 명시한 split 대상 3가지
+### 1.3 공식이 명시한 split 대상
 
-Next.js Lazy Loading 가이드가 **구체 예시로 언급하는 패턴은 정확히 3가지**다.
+> "Lazy load code that is large or that few visitors need, and import small components normally."
+>
+> — [Next.js · Lazy Loading · Choosing what to lazy load](https://nextjs.org/docs/app/guides/lazy-loading#choosing-what-to-lazy-load)
+
+처음부터 화면에 보이는 컴포넌트는 일반 import로 둔다. 단 import할 때 `window`·`document`를 읽는 모듈로 만든 것은 `next/dynamic`의 `ssr: false`를 쓴다(§1.4). 모달·채팅창처럼 소수만 여는 UI는 클릭할 때 로드하고, 답글 상자·다음 탭처럼 열 가능성이 높은 UI는 미리 preload한다. 아래는 대표 예시다.
 
 #### ① 모달 — 사용자 클릭까지 defer
 
@@ -134,7 +138,7 @@ import dynamic from 'next/dynamic'
 
 export const Map = dynamic(() => import('./map'), {
   ssr: false,
-  loading: () => <div className="h-64 w-full bg-gray-100" />, // fallback dimension → 실제 컴포넌트와 일치
+  loading: () => <div className="h-64 w-full bg-muted" />, // fallback dimension → 실제 컴포넌트와 일치
 })
 ```
 
@@ -162,6 +166,12 @@ const ClientComponent = dynamic(() =>
 ```
 — [Next.js · Lazy Loading](https://nextjs.org/docs/app/guides/lazy-loading) (원문 예시)
 
+**이 예시처럼 Server Component에서 `dynamic()`으로 Client Component를 부르면 자동 코드 분할이 되지 않는다.** 분할이 목적이면 `'use client'` 파일 안에서 `dynamic()`을 호출한다.
+
+> "When a Server Component dynamically imports a Client Component, automatic code splitting is currently **not** supported."
+>
+> — [Next.js · Lazy Loading](https://nextjs.org/docs/app/guides/lazy-loading#importing-client-components)
+
 공식 문서는 `loadableGenerated` 같은 별도 옵션을 노출하지 않으며 `.then((mod) => mod.Named)` 방식만 제시한다.
 
 ***
@@ -172,7 +182,7 @@ const ClientComponent = dynamic(() =>
 >
 > — [Webpack · Tree Shaking](https://webpack.js.org/guides/tree-shaking/)
 
-Next.js 16의 기본 번들러 Turbopack도 production build에서 미사용 export 제거를 자동 활성화한다 (`turbopackRemoveUnusedExports` 기본 `true`). 출처: [Next.js Docs · Turbopack config](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack)
+Next.js 16의 기본 번들러 Turbopack도 production build에서 미사용 export 제거를 자동 활성화한다 (`turbopackRemoveUnusedExports` 기본 `true`). 출처: [Next.js Docs · Turbopack](https://nextjs.org/docs/app/api-reference/turbopack)
 
 ### 2.1 lodash vs lodash-es vs es-toolkit — 정확한 차이
 
@@ -188,7 +198,7 @@ es-toolkit의 강점은 "tree shaking 가능 여부"가 아니라 **함수당 �
 
 > "es-toolkit significantly reduces its bundle size, cutting it down by up to 97% compared to other libraries like lodash."
 >
-> — [es-toolkit · Bundle Size](https://es-toolkit.dev/bundle-size.html) (`lodash-es@4.17.21` 기준 비교)
+> — [es-toolkit · Bundle Size](https://es-toolkit.dev/bundle-size.html) (`lodash-es`와 비교)
 
 ```ts
 // ❌ CJS lodash — tree-shaking 어려움
@@ -229,11 +239,11 @@ module.exports = {
 
 ### 2.3 내 패키지를 tree-shakable하게 — `sideEffects`와 `@__PURE__`
 
-번들러는 **사이드 이펙트가 없다고 확신하는 코드만** 제거한다. 모노레포 내부 패키지(`packages/ui`, `packages/utils`)나 직접 배포하는 라이브러리는 이 정보를 명시해야 소비자 쪽 번들에서 tree shaking이 동작한다.
+번들러는 **사이드 이펙트가 없다고 확신하는 코드만** 제거한다. 모노레포 내부 패키지(`packages/ui`, `packages/utils`)나 직접 배포하는 라이브러리는 이 정보를 명시한다. 명시하지 않아도 쓰지 않는 순수 함수·클래스는 제거되지만, 최상위에 부수효과가 있거나 순수성을 판별하지 못한 모듈은 소비자 번들에 남는다.
 
 ```jsonc
 // packages/ui/package.json
-{ "sideEffects": false }                           // 모든 모듈이 순수 → 미사용 export 제거 가능
+{ "sideEffects": false }                           // 모든 모듈이 순수 → 쓰지 않는 모듈을 통째로 제거 가능
 { "sideEffects": ["*.css", "./src/polyfills.ts"] } // "import 자체가 효과"인 파일은 예외 목록으로 보호
 ```
 
@@ -348,8 +358,10 @@ turbopack: {
 | 라이브러리 | gzipped 크기 | 권장 대안 |
 |---|---|---|
 | `lodash` (CJS) | ~24KB | `lodash-es` (tree-shakable) 또는 `es-toolkit` (~5KB) |
-| `moment` | ~16KB | `dayjs` (~2KB), `date-fns` (~6KB, tree-shakable) |
-| `chart.js` | ~60KB | `recharts` (필요한 차트만 named import) |
+| `moment` | ~19KB (locale 포함 ~79KB) | `dayjs` (~3KB), `date-fns` (~6KB, tree-shakable) |
+| `chart.js` | ~73KB (`chart.js/auto`) | 필요한 컨트롤러·요소·축만 `Chart.register` (막대 차트 ~50KB, `Tooltip`·`Legend`까지 ~58KB) |
+
+> `moment`·`dayjs`는 배포된 min 파일, `chart.js`는 막대 차트 하나를 Vite로 빌드한 결과를 `gzip -9`로 잰 값이다. Chart.js는 tree shaking을 지원한다([Chart.js · Integration](https://www.chartjs.org/docs/latest/getting-started/integration.html)).
 
 ***
 
@@ -361,7 +373,7 @@ turbopack: {
 - **`optimizePackageImports`를 lodash-es에 추가** — 이미 자동 목록에 있다. 중복 설정 불필요.
 - **개발 모드에서 번들 크기 측정** — 반드시 `next build` 후 측정한다.
 - **bundlephobia 확인 없이 의존성 추가** — 60KB짜리 라이브러리를 한 줄 유틸 때문에 추가하지 않는다.
-- **모노레포 내부 패키지에 `sideEffects` 미선언** — `packages/*`가 소비자 번들에 통째로 포함된다. §2.3.
+- **모노레포 내부 패키지에 `sideEffects` 미선언** — 최상위 부수효과가 있거나 순수성을 판별하지 못한 모듈이 쓰지 않아도 소비자 번들에 남는다. §2.3.
 - **프로덕션 소스맵을 공개 배포 산출물에 포함** — 원본 코드가 노출된다. 에러 추적 도구(Sentry 등)에는 업로드하되 정적 서버에는 올리지 않는다.
 
 ### Code Splitting

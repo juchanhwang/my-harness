@@ -110,7 +110,7 @@ import hero from './hero.jpg'
 
 ### 1.4 `quality` — 기본값 75 + Next.js 16 `qualities` config
 
-> "Default quality is 75. If you've configured `qualities` in `next.config.js`, the value must match one of the allowed entries."
+> "If you’ve configured [qualities](https://nextjs.org/docs/app/api-reference/components/image#qualities) in `next.config.js`, a value outside that list is coerced to the closest allowed entry."
 >
 > — [Next.js Docs · Image](https://nextjs.org/docs/app/api-reference/components/image)
 
@@ -120,7 +120,7 @@ Next.js 16부터 `next.config.js`의 `qualities` 기본값이 `[75]`이므로, 7
 // next.config.js
 module.exports = {
   images: {
-    qualities: [50, 75, 90], // 명시하지 않으면 75만 허용
+    qualities: [50, 75, 90], // 명시하지 않으면 75만 허용 — quality={90}도 75로 나간다
   },
 }
 ```
@@ -154,7 +154,7 @@ module.exports = {
 import { Inter } from 'next/font/google'
 
 const inter = Inter({
-  subsets: ['latin'], // preload 시 필수 — 미지정 + preload:true 는 warning
+  subsets: ['latin'], // preload할 subset. 빠뜨리면 Turbopack은 경고 없이 preload를 빼고, webpack은 빌드 에러
   display: 'swap',     // 기본값
 })
 
@@ -190,10 +190,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 const inter = Inter({ subsets: ['latin'] })
 
 // ✅ Non-variable font — 필요한 weight만 명시
-const roboto = Roboto({ subsets: ['latin'], weight: ['400', '700'] })
+const lato = Lato({ subsets: ['latin'], weight: ['400', '700'] })
 
 // ❌ 모든 weight 로드 (non-variable에서)
-const roboto = Roboto({ subsets: ['latin'], weight: ['100', '300', '400', '500', '700', '900'] })
+const lato = Lato({ subsets: ['latin'], weight: ['100', '300', '400', '700', '900'] })
 ```
 
 ### 2.4 Preload 동작 범위 — 사용 위치가 결정한다
@@ -243,9 +243,9 @@ export default function RootLayout({ children }) {
 ### 2.6 Font 체크리스트 — PR 리뷰 전 확인
 
 - [ ] **Google Fonts 사용** → `next/font/google`로 import (`<link>` 태그 금지)
-- [ ] **subsets 명시** (`['latin']` 등) — 미지정 시 불필요한 글리프 포함
+- [ ] **preload할 subsets 명시** (`['latin']` 등) — 포함할 글리프가 아니라 preload 대상을 정한다. 원하는 subset이 목록에 없으면(예: `Noto_Sans_KR`의 한글) `preload: false` ([안내](https://nextjs.org/docs/messages/google-fonts-missing-subsets))
 - [ ] **variable font 우선**, 아니면 필요한 weight만 명시
-- [ ] **`adjustFontFallback: true`** 유지 (기본값, 끄지 않는다)
+- [ ] **`adjustFontFallback`** 유지 (끄지 않는다) — `next/font/google`은 `true`(기본), `next/font/local`은 `'Arial'`(기본) 또는 `'Times New Roman'`
 - [ ] **Root layout 또는 `lib/fonts.ts`** 에서 한 번만 정의
 - [ ] **`display: 'swap'`** 사용 (기본값이지만 명시 권장)
 
@@ -269,7 +269,7 @@ export default function RootLayout({ children }) {
 - **`adjustFontFallback: false`** — CLS 방어 메커니즘을 의도적으로 끈다.
 - **컴포넌트마다 `Inter({ ... })` 재호출** — 매번 새 인스턴스, 최적화 깨짐.
 - **non-variable font에서 모든 weight 로드** — 번들 크기 급증.
-- **`subsets` 미지정** — 불필요한 글리프 포함.
+- **`subsets`도 `preload: false`도 없는 Google 폰트** — preload가 조용히 빠지거나(Turbopack) 빌드가 실패한다(webpack).
 
 ***
 

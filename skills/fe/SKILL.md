@@ -29,7 +29,7 @@ description: >
 > | 미들웨어/`proxy.ts`(Next.js 16 rename), 요청 가로채기 | `architecture.md` §3.3 `proxy.ts` 항목 + `security.md` §proxy.ts 런타임. 그 밖은 context7(`/vercel/next.js`)로 조회 |
 > | Turbopack 설정/디버깅 | `build-optimization.md` §3.4 (설정) · §3.1 (번들 분석). 그 밖은 context7(`/vercel/next.js`)로 조회 |
 > | shadcn/ui CLI, 컴포넌트 설치/테마 | context7으로 shadcn/ui 공식 문서 조회 |
-> | React 성능 규칙(64 rules, waterfall/bundle/rerender) | `performance-react-rendering.md` + `react-effects.md` |
+> | React 렌더링 성능·Effect | `performance-react-rendering.md` + `react-effects.md`. waterfall·번들 규칙은 `vercel-react-best-practices` 스킬(설치돼 있을 때) |
 >
 > **설치된 Next.js에 공식 문서가 들어 있으면 그것을 우선한다.** `node_modules/next/dist/docs/`(16.2 이상)에 설치된 버전과 맞는 문서가 있고, `llms.txt`에서 주제를 검색한다. 모노레포는 `next`를 의존하는 앱 폴더에서 찾는다. 없으면 context7(`/vercel/next.js`)로 조회한다. vendor 문서는 복사해 둔 스냅샷이라 이들과 다르면 공식 문서를 따른다.
 >

@@ -76,29 +76,56 @@ const form = useForm<FormData>({
 
 ### 다단계 폼 (Wizard)
 
+[다음]에서 현재 단계의 필드만 검증하고, 통과해야 넘어간다. 검증 없이 넘기면 마지막 단계에서 제출할 때 화면에 없는 앞 단계의 에러 때문에 아무 반응이 없다.
+
 ```tsx
+// 1단계, 2단계의 필드. fullSchema의 필드는 모두 어느 한 단계에 넣는다
+const STEP_FIELDS: (keyof FullFormData)[][] = [['name', 'phone'], ['address']];
+
 function MultiStepForm() {
   const [step, setStep] = useState(1);
   const form = useForm<FullFormData>({
     resolver: zodResolver(fullSchema),
   });
 
+  const goNext = async () => {
+    const isStepValid = await form.trigger(STEP_FIELDS[step - 1], { shouldFocus: true });
+    if (isStepValid) setStep(step + 1);
+  };
+
+  // 제출할 때 앞 단계의 필드가 실패하면 그 단계로 돌아가 에러를 보여준다
+  const onInvalid = (errors: FieldErrors<FullFormData>) => {
+    const index = STEP_FIELDS.findIndex((fields) => fields.some((name) => errors[name]));
+    if (index !== -1) setStep(index + 1);
+  };
+
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)}>
+    <form
+      onSubmit={
+        step === 3
+          ? form.handleSubmit(onSubmit, onInvalid)
+          : (event) => {
+              event.preventDefault(); // 앞 단계에서 Enter를 누르면 제출하지 않고 [다음]처럼 동작한다
+              goNext();
+            }
+      }
+    >
       {step === 1 && <PersonalInfoStep form={form} />}
       {step === 2 && <AddressStep form={form} />}
       {step === 3 && <ConfirmStep form={form} />}
 
       <div>
-        {/* form 안 버튼의 기본값은 submit이라, type="button"이 없으면 누를 때 폼이 제출된다 */}
+        {/* [다음]은 submit이어야 입력이 여러 개인 단계에서도 Enter가 동작한다. [이전]은 type="button"이 없으면 누를 때 폼이 제출된다 */}
         {step > 1 && <Button type="button" onClick={() => setStep(s => s - 1)}>이전</Button>}
-        {step < 3 && <Button type="button" onClick={() => setStep(s => s + 1)}>다음</Button>}
+        {step < 3 && <Button type="submit">다음</Button>}
         {step === 3 && <Button type="submit">제출</Button>}
       </div>
     </form>
   );
 }
 ```
+
+> 📎 출처: [React Hook Form · Multi-step forms](https://react-hook-form.com/advanced-usage/multi-step-forms)
 
 ### 동적 필드 (useFieldArray)
 
@@ -211,7 +238,7 @@ export async function createUser(
 
 `useActionState`로 폼 상태·pending 플래그를 함께 관리한다. RHF와 병행할 때는 `mode: 'onSubmit'`으로 두고 서버 에러를 `state.errors`에서 수동 매핑한다.
 
-> ⚠️ **React 19는 `<form action>`이 끝나면 비제어 입력을 초기화한다.** "After the `action` function succeeds, all uncontrolled field elements in the form are reset." — [React 문서 · form](https://react.dev/reference/react-dom/components/form)
+> ⚠️ **React 19는 `<form action>`이 끝나면 비제어 입력을 초기화한다.** "Returning a validation error instead of throwing also triggers this reset." — [React 문서 · form](https://react.dev/reference/react-dom/components/form)
 > 검증 실패를 throw하지 않고 `ActionResult`로 return하면 React에는 "성공"이라, 사용자가 입력한 값이 사라진다. 실패 결과에 `values`를 담아 `defaultValue`로 되돌린다. (React 19.3 + jsdom에서 확인: `defaultValue` 없으면 빈 값, 있으면 입력값 유지)
 >
 > `<select>`는 `defaultValue`만으로 안 된다. React는 마운트 뒤 바뀐 `defaultValue`를 select에 다시 적용하지 않아(`multiple`이 바뀔 때만 — [ReactDOMSelect.js `updateSelect`](https://github.com/facebook/react/blob/v19.2.0/packages/react-dom-bindings/src/client/ReactDOMSelect.js#L214-L230)), 초기화되면 처음 값으로 돌아간다. 복원할 값을 `key`로 걸어 다시 마운트한다: `<select name="grade" key={failed?.values?.grade} defaultValue={failed?.values?.grade ?? current}>`. (React 19.3 + jsdom에서 확인: `key` 없으면 처음 값, 있으면 고른 값 유지. input·textarea는 `defaultValue`만으로 유지)
@@ -278,7 +305,7 @@ export async function deleteUser(id: string): Promise<ActionResult<void>> {
 * **useState로 폼 관리**: 필드 10개면 useState 10개 → React Hook Form 사용
 * **클라이언트만 검증**: 서버에서도 반드시 Zod 검증 (동일 스키마 공유)
 * **에러 메시지 숨기기**: 에러는 즉시 필드 아래에 표시
-* **`handleSubmit(onSubmit)`만 등록**: Zod 검증 실패 시 `onSubmit`이 호출되지 않아 "제출 눌러도 무반응"으로 보인다. `transform` 전 단계에서 타입이 불일치하면 `ctx.addIssue` 커스텀 에러도 생성되지 않는다 → `handleSubmit(onSubmit, onError)`로 실패 경로를 항상 로깅·안내
+* **에러를 화면에 그리지 않고 `handleSubmit(onSubmit)`만 등록**: Zod 검증 실패 시 `onSubmit`이 호출되지 않아 "제출 눌러도 무반응"으로 보인다. `transform` 전 단계에서 타입이 불일치하면 `ctx.addIssue` 커스텀 에러도 생성되지 않는다 → `formState.errors`를 화면에 그린다. 화면에 없는 필드(다단계 폼의 앞 단계 등)가 실패할 수 있으면 `handleSubmit(onSubmit, onError)`로 안내한다
 * **제출 중 버튼 미비활성화**: 더블 제출 방지 필수 (`isSubmitting`)
 * **Zod 스키마와 타입 따로 관리**: `z.infer<typeof schema>` 사용
 * **Server Action에서 `throw new Error()`**: 판별 유니온으로 `return { success: false, ... }` — 예외는 네트워크/DB 장애 같은 예기치 못한 상황에만

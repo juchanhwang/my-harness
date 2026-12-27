@@ -98,7 +98,9 @@ packages/
 
 Turborepo는 태스크 파이프라인과 원격 캐시를 제공한다. `turbo.json`의 `tasks`에 `build`·`lint`·`test`·`dev`를 정의하고 의존성을 명시한다 (`dependsOn: ["^build"]`).
 
-**⚠️ 함정**: `tasks.build.env`에 필수 환경변수를 빼먹으면 Vercel에서 조용히 잘못된 캐시를 가져온다. 환경변수를 읽는 빌드는 반드시 `env` 또는 `passThroughEnv`에 등록한다.
+**⚠️ 함정**: `tasks.build.env`에 필수 환경변수를 빼먹으면 Vercel에서 조용히 잘못된 캐시를 가져온다. 빌드 결과에 영향을 주는 변수는 `env`(여러 태스크에 공통이면 `globalEnv`)에 등록한다. `passThroughEnv`는 캐시 키에 들어가지 않으므로 결과에 영향이 없는 변수에만 쓴다. `NEXT_PUBLIC_*`·`VITE_*`처럼 프레임워크가 정한 접두사는 자동으로 `env`에 포함된다.
+
+> 📎 출처: [Turborepo · passThroughEnv](https://turborepo.dev/docs/reference/configuration#passthroughenv) · [Framework Inference](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables#framework-inference)
 
 ### 2.3 pnpm
 
@@ -225,7 +227,7 @@ src/
 
 ### 4.2 Barrel File (`index.ts`) 회피
 
-> 출처: [Bulletproof React — Project Structure](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md) — "Barrel files can cause issues with tree-shaking"
+> 출처: [Bulletproof React — Project Structure](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md) — "it can cause issues for Vite to do tree shaking and can lead to performance issues"
 
 ```ts
 // ❌ features/orders/index.ts
@@ -236,7 +238,7 @@ export * from './hooks/useOrders';
 
 문제:
 
-* **Tree-shaking 저해** — Vite·Webpack·Turbopack 모두 barrel을 통한 import를 완전히 분석하지 못해 불필요한 코드가 번들에 포함된다
+* **Tree-shaking 저해** — barrel이 내보내는 모듈 중 최상위에 부수효과가 있거나 번들러가 순수성을 판별하지 못한 것은 쓰지 않아도 번들에 남는다
 * **순환 참조 위험** — barrel을 통한 import는 순환 의존성을 만들기 쉽다
 * **HMR 느려짐** — 한 파일이 바뀌면 barrel을 import한 모든 파일이 무효화된다
 
@@ -252,11 +254,16 @@ import { useOrders } from '@/features/orders/hooks/useOrders';
 
 규칙을 문서로만 남기면 지켜지지 않는다. `eslint-plugin-import-x`의 `no-restricted-paths`로 기계적으로 차단한다. (`eslint-plugin-import`는 ESLint 10을 지원하지 않는다.)
 
+TypeScript 프로젝트는 `@typescript-eslint/parser`와 `eslint-import-resolver-typescript`도 설치하고 `importX.flatConfigs.typescript`를 넣는다. 없으면 `@/` 별칭과 확장자 없는 import를 해석하지 못해 위반을 **조용히 통과**시킨다.
+
 ```js
 // eslint.config.js (Flat Config 기준)
+import tsParser from '@typescript-eslint/parser';
 import { importX } from 'eslint-plugin-import-x';
 
 export default [
+  importX.flatConfigs.typescript, // eslint-import-resolver-typescript를 쓰도록 설정
+  { files: ['**/*.{ts,tsx}'], languageOptions: { parser: tsParser } },
   {
     plugins: { 'import-x': importX },
     rules: {
@@ -280,6 +287,8 @@ export default [
 ];
 ```
 
+> 📎 출처: [eslint-plugin-import-x · TypeScript](https://github.com/un-ts/eslint-plugin-import-x#typescript-example)
+
 FSD를 채택했다면 `eslint-plugin-boundaries`를 쓰면 레이어 기반으로 더 간단히 정의할 수 있다.
 
 ### 4.4 Import 순서
@@ -298,7 +307,7 @@ import { useOrderForm } from './useOrderForm';
 import { OrderSummary } from '../OrderSummary';
 ```
 
-`@trivago/prettier-plugin-sort-imports` 또는 ESLint `import/order`로 자동화한다.
+`@trivago/prettier-plugin-sort-imports` 또는 ESLint `import-x/order`로 자동화한다.
 
 ***
 
@@ -358,7 +367,7 @@ export function FavoriteButton({ orderId }: { orderId: string }) {
 ### 6.2 클라이언트 경계를 위로 올리지 말라
 
 ```tsx
-// ❌ 페이지 전체가 클라이언트 — 서버 렌더링 이점 모두 상실
+// ❌ 페이지 전체가 클라이언트 — 서버 데이터 조회와 번들 제외 이점을 잃는다
 'use client';
 export default function OrdersPage() {
   const { data } = useQuery({ queryKey: ['orders'], queryFn: fetchOrders });

@@ -85,10 +85,15 @@ export function useTrack() {
     },
   };
 }
+```
 
-// 자동 페이지뷰 추적
+```tsx
+// components/PageViewTracker.tsx — 자동 페이지뷰 추적
 'use client';
+
+import { useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { analytics } from '@/lib/analytics';
 
 export function PageViewTracker() {
   const pathname = usePathname();
@@ -102,6 +107,27 @@ export function PageViewTracker() {
   }, [pathname, searchParams]);
 
   return null;
+}
+```
+
+**`<Suspense>`로 감싸서 넣는다.** 정적으로 생성되는 페이지에서 `useSearchParams`를 `<Suspense>` 없이 쓰면 프로덕션 빌드가 실패한다. ([Next.js · useSearchParams](https://nextjs.org/docs/app/api-reference/functions/use-search-params))
+
+```tsx
+// app/layout.tsx
+import { Suspense } from 'react';
+import { PageViewTracker } from '@/components/PageViewTracker';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ko">
+      <body>
+        <Suspense fallback={null}>
+          <PageViewTracker />
+        </Suspense>
+        {children}
+      </body>
+    </html>
+  );
 }
 ```
 

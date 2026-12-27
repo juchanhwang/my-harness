@@ -44,12 +44,11 @@
 > "Using `Children` is uncommon and can lead to fragile code. ... When you can, try to avoid using the `Children` methods."
 > — [react.dev/reference/react/Children](https://react.dev/reference/react/Children)
 
-React 공식이 직접 권장하는 **4가지 대안**:
+단순히 "구멍을 채운다"면 `children` prop을 그대로 쓴다. 그것으로 부족하면 [React 공식 대안 3가지](https://react.dev/reference/react/Children#alternatives)에서 고른다:
 
-1. **Visual wrapper** — 단순히 "구멍을 채운다" → `children` 그대로
-2. **구조 제약이 필요** → 하위 컴포넌트를 export (§2 Compound Components)
-3. **순수 데이터 컬렉션** → 객체 배열 prop
-4. **동적 렌더링 제어** → render prop (함수 children)
+1. **구조 제약이 필요** → 하위 컴포넌트를 export (§2 Compound Components)
+2. **순수 데이터 컬렉션** → 객체 배열 prop
+3. **동적 렌더링 제어** → render prop (함수 children)
 
 ***
 
@@ -62,12 +61,14 @@ React 공식이 직접 권장하는 **4가지 대안**:
 ### 최소 레시피
 
 ```tsx
+'use client';
+
 type ToggleCtx = { on: boolean; toggle: () => void };
 const ToggleContext = React.createContext<ToggleCtx | null>(null);
 
 function useToggleContext() {
   const ctx = React.useContext(ToggleContext);
-  if (!ctx) throw new Error('Toggle.* must be used within <Toggle>');
+  if (!ctx) throw new Error('Toggle components must be used within <Toggle>');
   return ctx;
 }
 
@@ -78,19 +79,20 @@ export function Toggle({ children }: { children: React.ReactNode }) {
   return <ToggleContext value={value}>{children}</ToggleContext>; // React 18은 <ToggleContext.Provider>
 }
 
-Toggle.On = function ToggleOn({ children }: { children: React.ReactNode }) {
+export function ToggleOn({ children }: { children: React.ReactNode }) {
   const { on } = useToggleContext();
   return on ? <>{children}</> : null;
-};
+}
 
-Toggle.Button = function ToggleButton() {
+export function ToggleButton() {
   const { on, toggle } = useToggleContext();
   return <button onClick={toggle}>{on ? 'ON' : 'OFF'}</button>;
-};
+}
 ```
 
 ### 참고
 
+* **하위 컴포넌트는 이름 있는 export로 낸다.** `Toggle.On = …`처럼 `'use client'` 컴포넌트에 정적 속성으로 붙이면 Server Component에서 `<Toggle.On>`이 `undefined`가 되어 렌더가 실패한다. Client Component 안에서만 쓰면 점 표기도 동작한다.
 * **React 공식은 "compound components"라는 용어를 쓰지 않는다.** [passing-data-deeply-with-context](https://react.dev/learn/passing-data-deeply-with-context)의 `LevelContext` + `Section`/`Heading` 예시가 실질적으로 같은 패턴이지만, React 팀은 이를 "Context 사용 사례"로만 설명한다. "Kent가 대중화한 이름"으로 부르는 게 정확하다.
 * **언제 쓰지 말 것인가는 Kent 원문에 명시되지 않았다.** 팀 판단: 부모-자식 간 상태 공유가 **실제로 필요 없으면** 오버헤드다. 단일 props 인터페이스로 충분하면 compound 구조를 강요하지 않는다.
 
@@ -126,7 +128,7 @@ function Button({ asChild = false, ...props }: React.ComponentProps<'button'> & 
 
 Radix 공식이 명시하는 두 가지 요구사항:
 
-> "Your component must spread all props onto the underlying DOM node."
+> "Your component must spread props ... This is done by spreading all of the props onto the underlying DOM node."
 > — [Radix Composition Guide](https://www.radix-ui.com/primitives/docs/guides/composition)
 
 두 번째는 ref를 DOM 노드까지 전달하는 것이다. **React 19부터 `ref`는 일반 prop**이라 props를 펼치면 함께 전달되고 `forwardRef`가 필요 없다([forwardRef](https://react.dev/reference/react/forwardRef)).
@@ -145,7 +147,7 @@ const LegacyButton = React.forwardRef<HTMLButtonElement, React.ComponentPropsWit
 
 위반하면 ARIA 속성이 유실되고(props spread 누락) 포커스·사이즈 측정이 깨진다(ref 누락).
 
-> **shadcn/ui가 Base UI 기반이면 `asChild`가 없다.** 새로 만든 shadcn 프로젝트의 기본이 Base UI로 바뀌었고, 같은 일을 `render` prop으로 한다: `<Button render={<Link href="/login" />}>로그인</Button>`. `components/ui/`의 import(`radix-ui` 또는 `@base-ui/react`)를 보고 맞는 쪽을 쓴다. ([shadcn Changelog](https://ui.shadcn.com/docs/changelog))
+> **shadcn/ui가 Base UI 기반이면 `asChild`가 없다.** 새로 만든 shadcn 프로젝트의 기본이 Base UI로 바뀌었고, 다른 요소로 렌더할 때는 `render` prop을 쓴다: `<DialogTrigger render={<Button />}>열기</DialogTrigger>`. **단, Base UI에서는 링크를 `Button`의 `render`로 만들지 않고** `<Link href="/login" className={buttonVariants()}>로그인</Link>`로 스타일만 입힌다. Base UI `Button`은 버튼 역할과 키보드 동작을 강제해 링크 역할과 맞지 않는다. Radix 기반이면 `asChild`를 쓴다. `components/ui/`의 import(`radix-ui` 또는 `@base-ui/react`)를 보고 맞는 쪽을 쓴다. ([shadcn Changelog](https://ui.shadcn.com/docs/changelog) · [shadcn Button](https://ui.shadcn.com/docs/components/base/button) · [Base UI Button](https://base-ui.com/react/components/button))
 
 ### 3.3 Slot 내부 동작 — 알아두면 유용한 것들
 
@@ -309,7 +311,7 @@ Boolean prop 4개가 조합되면 실제로는 **2⁴ = 16가지 상태**가 된
 
 ### 6.3 Children vs Props — 판단 기준
 
-[§1의 React 공식 4가지 대안](#1-합성-기본--children)을 따른다. 빠른 결정 트리:
+[§1의 `children`과 React 공식 대안 3가지](#1-합성-기본--children)를 따른다. 빠른 결정 트리:
 
 ```
 UI 조각이 "구멍에 들어가는가"? → children
@@ -344,7 +346,7 @@ function Avatar({ person, size = 100 }: Props) { /* ... */ }
 Optional prop을 남발하면 "있으면 안 되는데 있을 수 있는" 상태가 타입에 허용된다. Boolean 2-3개가 **"조합될 수 없는" 관계**라면 즉시 discriminated union으로 바꾼다:
 
 ```tsx
-// ❌ bag of optionals — status="success"인데 data가 없는 상태를 타입이 허용
+// ❌ bag of optionals — variant="with-description"인데 description이 없는 상태를 타입이 허용
 type ModalProps = {
   variant: 'base' | 'with-description';
   title: string;
@@ -407,7 +409,7 @@ const callAll = (...fns: Array<((...args: any[]) => void) | undefined>) =>
 function useToggle() {
   const [on, setOn] = React.useState(false);
   const toggle = () => setOn((o) => !o);
-  const getTogglerProps = <P extends { onClick?: () => void }>(props = {} as P) => ({
+  const getTogglerProps = <P extends { onClick?: React.MouseEventHandler }>(props = {} as P) => ({
     'aria-pressed': on,
     ...props,
     onClick: callAll(props.onClick, toggle),  // 사용자 핸들러 + 내부 핸들러 둘 다 실행
@@ -439,7 +441,7 @@ function useToggle() {
 | **`defaultProps` in 함수 컴포넌트** | destructuring default | [§6.5](#65-default-values) |
 | **`as` prop 남발 + `asChild` 혼용** | `asChild` 우선, `as` 는 레이아웃 primitive에만 | [§3](#3-polymorphism--radix-slot-aschild) |
 | **Inline component definition** — 부모 렌더 내부에 컴포넌트 정의 | 부모 바깥으로 hoist | 리렌더마다 새 컴포넌트 생성 → 상태 소실 |
-| **Props drilling → Context 즉시 도피** | 먼저 composition (children) 시도 | Context는 "진짜 전역"일 때만 |
+| **Props drilling → Context 즉시 도피** | 먼저 composition (children) 시도 | Context는 props·children 합성으로 안 풀리고, 멀리 떨어진 여러 컴포넌트가 필요로 할 때 |
 | **`useEffect`로 상태 동기화** | derived state는 렌더 중 계산, 이벤트는 핸들러에서 | [react-effects.md](react-effects.md) |
 
 ***

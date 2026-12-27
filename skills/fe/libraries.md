@@ -55,6 +55,8 @@ import { debounce, groupBy } from 'es-toolkit';
 
 모달, 바텀시트, 다이얼로그를 `useState` 보일러플레이트 없이 관리한다.
 
+앱 루트에 [`<OverlayProvider>`](https://overlay-kit.slash.page/ko/api/components/overlay-provider)를 한 번만 둔다. 없으면 에러 없이 아무것도 뜨지 않고, `overlay.openAsync`의 Promise는 끝나지 않는다.
+
 ```tsx
 // ❌ 기존 방식 — useState 보일러플레이트
 function Component() {

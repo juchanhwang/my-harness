@@ -4,7 +4,7 @@
 > Cache Components의 **기본 동작과 API**를 설명한다. middleware(`proxy.ts`)는 `architecture.md` §3.3·`security.md` §proxy.ts 런타임에 요약이 있고, 그 밖은 context7(`/vercel/next.js`)로 조회한다.
 > 이 파일은 그 위에서 **테스트 방법**에 한정한다.
 >
-> - ✅ 다룬다: 테스트 전략 매트릭스(RSC는 E2E, Client는 RTL), `vi.mocked(useRouter)`
+> - ✅ 다룬다: 테스트 전략 매트릭스(async RSC는 E2E, Client는 RTL), `vi.mocked(useRouter)`
 >   오버라이드 패턴, Server Actions의 순수 함수 검증, `createMockRequest` 헬퍼,
 >   Route Handler의 `Request`/`NextResponse` 직접 생성, Playwright POM.
 > - ❌ 다루지 않는다(= `vendor/vercel/` 문서 또는 context7 공식 문서에서 제공):
@@ -35,7 +35,7 @@ Next.js App Router 환경 특화 테스트 전략과 패턴.
 
 | 대상 | 테스트 방식 | 이유 |
 |------|-------------|------|
-| **Server Component** | E2E (Playwright) | RSC는 서버에서만 렌더링, RTL로 직접 테스트 곤란 |
+| **Server Component** | E2E (Playwright) | async 컴포넌트는 Vitest가 지원하지 않는다. 동기 컴포넌트는 RTL로 단위 테스트할 수 있다 |
 | **Client Component** | RTL + Vitest | 브라우저 환경 시뮬레이션으로 충분 |
 | **Server Actions** | Unit Test (Vitest) | 순수 함수처럼 입력/출력 검증 |
 | **Route Handler** | Unit Test (Vitest) | Request/Response 직접 생성하여 테스트 |
@@ -43,7 +43,7 @@ Next.js App Router 환경 특화 테스트 전략과 패턴.
 | **페이지 라우팅** | E2E (Playwright) | 실제 브라우저에서만 확인 가능 |
 | **데이터 패칭** | MSW + RTL 또는 E2E | Client fetch는 MSW, Server fetch는 E2E |
 
-> **핵심**: Server Component의 렌더링 결과와 데이터 패칭은 **E2E로 커버**하는 것이 가장 실용적이다. 억지로 RTL 테스트를 작성하면 환경 설정에 더 많은 시간을 쏟게 된다.
+> **핵심**: async Server Component의 렌더링 결과와 데이터 패칭은 **E2E로 커버**하는 것이 가장 실용적이다. 억지로 RTL 테스트를 작성하면 환경 설정에 더 많은 시간을 쏟게 된다.
 
 ***
 
@@ -53,14 +53,21 @@ App Router의 `useRouter`, `usePathname`, `useSearchParams`를 사용하는 Clie
 
 ### next/navigation 전역 모킹
 
-`vi.mock('next/navigation')` 전역 setup은 `testing-vitest-setup.md` §vitest.setup.ts 참조. 개별 테스트에서 `vi.mocked(useRouter)`로 오버라이드한다.
+`vi.mock('next/navigation')` 전역 setup은 `testing-vitest-setup.md` §vitest.setup.ts 참조. 개별 테스트에서 `vi.mocked(useRouter)`로 오버라이드하고, `afterEach`에서 `mockReset()`으로 원복한다.
+`clearMocks`는 호출 기록만 지우므로 `mockReturnValue`로 바꾼 값은 같은 파일의 다음 테스트로 샌다. `mockReset()`은 `vi.fn(impl)`로 만든 mock을 `impl`로 되돌린다. — [mockReset](https://vitest.dev/api/mock#mockreset)
 
 ### 테스트별 오버라이드
 
 ```tsx
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { ReadonlyURLSearchParams, useRouter, usePathname, useSearchParams } from 'next/navigation';
 
 describe('Navigation', () => {
+  afterEach(() => {
+    vi.mocked(useRouter).mockReset();
+    vi.mocked(usePathname).mockReset();
+    vi.mocked(useSearchParams).mockReset();
+  });
+
   it('검색어를 입력하면 쿼리 파라미터가 업데이트된다', async () => {
     const pushMock = vi.fn();
     vi.mocked(useRouter).mockReturnValue({
@@ -70,9 +77,9 @@ describe('Navigation', () => {
       forward: vi.fn(),
       refresh: vi.fn(),
       prefetch: vi.fn(),
-    });
+    } as unknown as ReturnType<typeof useRouter>); // 실제 타입의 나머지 필드는 생략한다
     vi.mocked(usePathname).mockReturnValue('/search');
-    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams());
+    vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams());
 
     render(<SearchBar />);
     const user = userEvent.setup();
@@ -89,6 +96,8 @@ describe('Navigation', () => {
 
 ```tsx
 describe('NavigationMenu', () => {
+  afterEach(() => { vi.mocked(usePathname).mockReset(); });
+
   it('현재 경로의 메뉴 항목이 활성화된다', () => {
     vi.mocked(usePathname).mockReturnValue('/about');
 
@@ -109,10 +118,10 @@ describe('NavigationMenu', () => {
 
 ### 원칙: E2E로 커버
 
-Server Component는 서버에서 async로 실행되며, React의 클라이언트 렌더링 사이클과 다르게 동작한다. **RTL로 직접 테스트하려고 시도하지 마라.**
+async Server Component는 Vitest가 지원하지 않는다. **RTL로 직접 테스트하려고 시도하지 마라.** 동기 Server Component는 RTL로 단위 테스트할 수 있다. — [Next.js Vitest 가이드](https://nextjs.org/docs/app/guides/testing/vitest)
 
 ```tsx
-// ❌ BAD: Server Component를 RTL로 테스트 시도
+// ❌ BAD: async Server Component를 RTL로 테스트 시도
 // 최상위 컴포넌트는 await로 풀 수 있어도, 중첩된 async 자식은 렌더되지 않는다
 render(await ServerPage({ params: Promise.resolve({ id: '1' }) })); // params는 Next.js 15부터 Promise
 
@@ -348,7 +357,8 @@ test.describe('로그인 플로우', () => {
     await page.getByRole('button', { name: '로그인' }).click();
 
     await expect(page).toHaveURL('/dashboard');
-    await expect(page.getByText('환영합니다')).toBeVisible();
+    // getByText는 페이지 제목을 읽어 주는 Next.js route announcer까지 잡을 수 있다
+    await expect(page.getByRole('heading', { name: '환영합니다' })).toBeVisible();
   });
 
   test('잘못된 자격 증명이면 에러 메시지가 표시된다', async ({ page }) => {
@@ -358,7 +368,10 @@ test.describe('로그인 플로우', () => {
     await page.getByLabel('비밀번호').fill('wrong');
     await page.getByRole('button', { name: '로그인' }).click();
 
-    await expect(page.getByRole('alert')).toHaveText('이메일 또는 비밀번호가 잘못되었습니다');
+    // App Router의 route announcer도 role="alert"라서, 문구로 좁히지 않으면 2개가 잡혀 실패한다
+    await expect(
+      page.getByRole('alert').filter({ hasText: '이메일 또는 비밀번호가 잘못되었습니다' }),
+    ).toBeVisible();
   });
 });
 ```

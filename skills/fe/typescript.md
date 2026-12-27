@@ -71,7 +71,7 @@ declare module '@tanstack/react-query' {
 
 **`enum`을 사용하지 않는다.** 대신 string literal union 또는 `as const` 객체로 대체한다.
 
-enum은 TypeScript 전용 런타임 기능으로 JS 생태계와 괴리가 있다. 수치형 enum은 reverse mapping을 생성하여 `Object.keys()` 결과가 예측 불가하고, 수치형·문자열 enum 간 동작도 불일치한다(수치형은 structural, 문자열은 nominal).
+enum은 TypeScript 전용 런타임 기능으로 JS 생태계와 괴리가 있다. 수치형 enum은 reverse mapping을 생성하여 `Object.keys()` 결과가 예측 불가하고, 수치형·문자열 enum 간 동작도 불일치한다(수치형은 `number` 값도 받지만, 문자열 enum은 값이 같은 문자열도 받지 않는다).
 
 ```tsx
 // ❌ enum 사용 금지
@@ -98,7 +98,7 @@ type UserRole = (typeof UserRole)[keyof typeof UserRole];
 
 **선택 기준:** 타입만 필요하면 A, 런타임 배열 순회가 필요하면 B, 키-값 매핑이 필요하면 C.
 
-> 📎 출처: Matt Pocock, *Total TypeScript Book*, Chapter 9 — "If I were starting a project today, I would use `as const` instead of enums."
+> 📎 출처: Matt Pocock, *Total TypeScript Book*, Chapter 10 — "But if I were starting a project today, I would use `as const` instead of enums."
 
 ***
 
@@ -108,7 +108,7 @@ type UserRole = (typeof UserRole)[keyof typeof UserRole];
 
 **타입 제약을 검증하면서 추론된 구체 타입을 유지해야 할 때 사용한다.**
 
-타입 어노테이션(`: Type`)은 변수의 타입을 넓히고 값의 구체적 타입을 잊는다. `satisfies`는 제약을 검증하면서도 값의 구체 타입을 보존한다. 이 차이가 중요한 이유: 어노테이션은 오타나 잘못된 키를 잡아내지 못하지만(`Record<string, string>`은 어떤 키든 허용), `satisfies`는 제약 위반 시 컴파일 에러를 발생시키면서도 존재하는 키의 자동완성을 유지한다.
+타입 어노테이션(`: Type`)은 변수의 타입을 넓히고 값의 구체적 타입을 잊는다. `satisfies`는 제약을 검증하면서도 값의 구체 타입을 보존한다. 이 차이가 중요한 이유: 어노테이션은 오타나 잘못된 키를 잡아내지 못하지만(`Record<string, string>`은 어떤 키든 허용), `satisfies`는 제약 위반 시 컴파일 에러를 발생시키면서도 존재하는 키의 자동완성을 유지한다. 다만 제약이 `Record<string, string>`이면 값은 `string`으로 추론된다. 값까지 리터럴로 남기려면 `as const satisfies`를 쓴다.
 
 ```tsx
 // ❌ 타입 어노테이션 — 구체적 키 정보 손실
@@ -123,7 +123,7 @@ const routes = {
   home: '/',
   about: '/about',
 } satisfies Record<string, string>;
-routes.home;  // "/" (리터럴 타입 유지)
+routes.home;  // string (키는 보존)
 routes.typo;  // ❌ 컴파일 에러
 
 // ✅ as const satisfies 결합 — 불변 리터럴 + 제약 검증
@@ -244,10 +244,10 @@ useQuery<User[], Error>({
 });
 ```
 
-**`queryOptions()` 헬퍼로 queryKey + queryFn을 co-locate한다.** queryKey와 queryFn이 항상 함께 다니므로 타입이 자동으로 흐르고, `prefetchQuery`, `getQueryData` 등에서도 타입이 유지된다.
+**`queryOptions()` 헬퍼로 queryKey + queryFn을 co-locate한다.** queryKey와 queryFn이 항상 함께 다니므로 타입이 자동으로 흐르고, `queryClient.query`, `getQueryData` 등에서도 타입이 유지된다.
 
 ```tsx
-import { queryOptions } from '@tanstack/react-query';
+import { noop, queryOptions } from '@tanstack/react-query';
 
 // ✅ queryOptions로 queryKey + queryFn co-location
 function usersOptions(params?: UserSearchParams) {
@@ -261,7 +261,7 @@ function usersOptions(params?: UserSearchParams) {
 // 사용: 어디서든 타입 완전 추론
 useQuery(usersOptions());
 useSuspenseQuery(usersOptions({ role: 'ADMIN' }));
-queryClient.prefetchQuery(usersOptions());
+void queryClient.query(usersOptions()).catch(noop); // 미리 채우기. query()가 없는 버전은 prefetchQuery를 쓴다
 queryClient.getQueryData(usersOptions().queryKey); // User[] | undefined 자동 추론
 ```
 
@@ -270,10 +270,13 @@ queryClient.getQueryData(usersOptions().queryKey); // User[] | undefined 자동 
 ```tsx
 // ✅ API 함수에서 타입 확정 → queryOptions → useQuery까지 자동 추론
 const usersApi = {
-  getAll: (params?: UserSearchParams) => apiClient.get<User[]>('/users', { params }),
-  getById: (id: string) => apiClient.get<User>(`/users/${id}`),
+  getAll: (params?: UserSearchParams) =>
+    apiClient.get<User[]>('/users', { params }).then((res) => res.data),
+  getById: (id: string) => apiClient.get<User>(`/users/${id}`).then((res) => res.data),
 };
 ```
+
+axios의 `get<T>`는 `T`가 아니라 `AxiosResponse<T>`를 준다. `.then((res) => res.data)`를 빼면 쿼리의 `data`와 캐시에 응답 객체가 통째로 들어간다.
 
 **글로벌 에러 타입 등록:** 매번 `Error` 타입을 지정하는 대신 `Register` interface로 한 번에 등록한다.
 
@@ -286,7 +289,9 @@ declare module '@tanstack/react-query' {
 }
 ```
 
-**조건부 쿼리:** `enabled: false` 대신 `skipToken`을 사용하면 `data`의 타입에서 `undefined`를 올바르게 반영한다.
+이 등록은 타입만 바꾼다. 실제로 `ApiError`를 던지는 것은 API 클라이언트다([async-patterns.md](async-patterns.md) §1). 네트워크 오류처럼 응답이 없는 에러는 `ApiError`가 아니므로, `error.status`를 읽기 전에 `error instanceof ApiError`로 확인한다. 이 확인을 타입으로 강제하려면 `defaultError`를 `unknown`으로 등록한다.
+
+**조건부 쿼리:** 인자가 아직 없을 수 있으면 `enabled: false` 대신 `skipToken`을 쓴다. 조건에서 타입이 좁혀져 `queryFn`에 `userId!` 같은 단언이 필요 없다(`data` 타입은 두 방식이 같다). `skipToken`인 동안에는 `refetch()`가 동작하지 않으므로, `refetch()`로 직접 요청해야 하면 `enabled`를 쓴다.
 
 ```tsx
 import { skipToken } from '@tanstack/react-query';
@@ -297,7 +302,7 @@ useQuery({
 });
 ```
 
-> 📎 출처: TanStack Query 공식 TypeScript 문서, queryOptions 가이드
+> 📎 출처: TanStack Query 공식 TypeScript 문서, queryOptions 가이드, [Disabling Queries](https://tanstack.com/query/latest/docs/framework/react/guides/disabling-queries)
 
 ### Zustand — 명시적 타입 + curried create
 
@@ -318,7 +323,7 @@ const useBearStore = create<BearState>()((set) => ({
 }));
 ```
 
-미들웨어 조합 시 `devtools`는 항상 가장 바깥(마지막)에 위치한다. 역순이면 타입이 손실된다.
+미들웨어를 조합할 때 `devtools`는 가장 바깥(마지막)에 두는 것을 권장한다(공식 관례).
 
 ```tsx
 // ✅ 미들웨어 순서: immer → persist → devtools (안에서 밖으로)
@@ -357,7 +362,7 @@ type AppConfig = Readonly<{
 }>;
 ```
 
-**React 컴포넌트에서는 불필요하다.** React의 props는 이미 frozen 상태이고, `useState`의 불변성은 React가 관리한다. `Readonly<Props>`를 붙이는 것은 중복이다.
+**React 컴포넌트에서는 생략한다.** props와 state를 직접 바꾸지 않는 것은 [React의 규칙](https://react.dev/reference/rules/components-and-hooks-must-be-pure#props-and-state-are-immutable)이다. 프로덕션에서 런타임이 막아 주지는 않지만, 팀 관례로 `Readonly<Props>`는 붙이지 않는다.
 
 **`readonly`와 `as const`의 관계:** `as const`를 쓰면 자동으로 deep readonly가 적용된다. `as const` 배열을 받는 함수가 `readonly` 파라미터가 아니면 타입 에러가 발생하므로, 유틸 함수 파라미터에 `readonly`를 붙이는 것이 `as const`와의 호환성을 높인다.
 

@@ -223,7 +223,8 @@ v4에서 삭제된 `fc.unicodeString`·`fc.asciiString`·`fc.hexaString`을 쓰�
 
 ### `.filter`·`fc.pre`보다 생성기 옵션
 
-`.filter`와 `fc.pre`는 생성한 뒤 버린다. 조건이 까다로우면 버려지는 값이 너무 많아 속성이 실패한다(too many skipped values).
+`.filter`와 `fc.pre`는 생성한 뒤 버린다. 조건이 까다로우면 `fc.pre`는 버린 값이 너무 많아 속성이 실패하고(`too many pre-condition failures encountered`),
+`.filter`는 맞는 값을 찾을 때까지 생성해 느려지거나 끝나지 않는다.
 `fc.string().filter((s) => s.length >= 2)` 대신 `fc.string({ minLength: 2 })`를 쓴다.
 
 ### 생성기를 좁혀도 되는 때
@@ -282,8 +283,11 @@ export default { testRunner: 'vitest', mutate: ['src/lib/pricing/**/*.ts'] };
 - 도구: StrykerJS + `@stryker-mutator/vitest-runner`(https://stryker-mutator.io/docs/stryker-js/vitest-runner/). TypeScript 지원.
 - 변종마다 테스트를 다시 돌려 느리다. 결제·권한·가격 계산 같은 **핵심 모듈만** `mutate`로 지정해 로컬이나 야간 CI에서 돌린다. PR마다 전체로 돌리지 않는다.
 - Vitest Browser Mode는 지원하지 않는다.
-- 속성 테스트와 함께 돌릴 때는 `fc.configureGlobal({ seed: <고정값> })`을 setup 파일에 두는 것을 권한다.
-  무작위 입력이면 같은 변종의 판정이 실행마다 달라질 수 있다(공식 문서에 명시된 권고는 아니다 — 추론).
+- **`test.prop`을 쓰면 seed 고정이 필수다.** `test.prop`은 테스트 이름에 `(with seed=…)`를 붙이는데, Stryker는 첫 실행 때의 이름으로
+  변종마다 돌릴 테스트를 고른다. seed가 바뀌면 이름이 어긋나 속성이 실행되지 않고, 변종이 잡히지 않은 채 살아남는다.
+  `fc.assert`만 쓰면 이름은 바뀌지 않지만, 변종의 판정이 실행마다 달라지지 않도록 고정하는 것을 권한다(공식 문서에 명시된 권고는 아니다 — 추론).
+- seed는 뮤테이션 전용 setup 파일에서 `fc.configureGlobal({ seed: <고정값> })`으로 고정한다. 평소 setup에 두면 무작위 탐색이 멈춘다(§6).
+  그 setup을 쓰는 Vitest 설정 파일을 따로 만들어 `stryker.config.mjs`의 `vitest: { configFile: '…' }`로 지정한다.
 
 ***
 

@@ -58,12 +58,12 @@ export default defineConfig({
 > 📎 출처: [React Compiler · Installation](https://react.dev/learn/react-compiler/installation) · [Next.js · reactCompiler](https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler)
 
 - **React 19**: 추가 런타임 불필요 (`react/compiler-runtime` 내장)
-- **React 17/18**: `react-compiler-runtime`을 `dependencies`(devDependencies 아님)에 추가하고 `target: '18'` 명시
+- **React 17/18**: `react-compiler-runtime`을 `dependencies`(devDependencies 아님)에 추가하고 `target`을 React 메이저 버전에 맞춘다(`'17'` 또는 `'18'`)
 - 출처: [React Docs · react-compiler/Target](https://react.dev/reference/react-compiler/target)
 
 ### 도입 전 체크리스트
 
-- [ ] `eslint-plugin-react-hooks` 위반 0건
+- [ ] `eslint-plugin-react-hooks` 적용 — 위반이 잡힌 컴포넌트·훅은 컴파일러가 건너뛴다. 도입 전에 모두 고칠 필요는 없고 점진적으로 고친다
 - [ ] [Rules of React](https://react.dev/reference/rules) 준수
 - [ ] `"use no memo"` 디렉티브로 임시 제외 가능 — TODO 주석 + 트래킹 이슈 권장
 
@@ -170,6 +170,7 @@ function ProblematicComponent() {
     │      → React.memo (단, §7의 4가지 조건을 모두 충족할 때만)
     │
     └── 위 어디에도 해당 없음 → 메모이제이션 불필요.
+        (커스텀 훅이 반환하는 함수는 예외 — §6)
         React Compiler(§1~§2)가 있다면 컴파일러에 전적으로 맡긴다.
 ```
 
@@ -231,7 +232,7 @@ const fullName = useMemo(() => `${first} ${last}`, [first, last]);
 
 // ✅ 비싼 정렬/필터링/파싱 (1ms 룰 통과 확인 필수)
 const sortedOrders = useMemo(
-  () => orders.sort((a, b) => b.createdAt - a.createdAt),
+  () => [...orders].sort((a, b) => b.createdAt - a.createdAt), // sort()는 원본을 바꾸므로 복사한 뒤 정렬
   [orders]
 );
 ```
@@ -253,22 +254,30 @@ function useCallback(fn, dependencies) {
 
 → **결정 규칙은 §4 트리와 동일**하다. 차이는 안정화 대상이 "값"이 아니라 "함수 참조"라는 점뿐. 따라서 `useCallback`이 가치 있는 경우는 의사결정 트리의 **경로 1(Hook 의존성)** 과 **경로 2(memo 자식 prop)** 둘뿐이다. 경로 3(1ms 룰)은 함수 자체가 아니라 함수 *내부 계산*에 적용되므로 `useMemo`를 쓴다.
 
+예외로, **커스텀 훅이 반환하는 함수**는 훅을 쓰는 쪽이 필요할 때 최적화할 수 있게 `useCallback`으로 감싼다([Optimizing a custom Hook](https://react.dev/reference/react/useCallback#optimizing-a-custom-hook)).
+
 ### 핵심 함정 — `memo` 없는 자식에 `useCallback`은 무용지물
 
 자식이 `memo`로 감싸지지 않았다면, 자식은 어차피 부모 리렌더 시 함께 리렌더된다. 부모에서 함수 참조를 안정화해도 자식 입장에서 얻는 게 아무것도 없다.
 
 ```tsx
 // ✅ memo + useCallback (한 쌍) — 경로 2
-const ShippingForm = memo(function ShippingForm({ onSubmit }) {
-  return <form onSubmit={onSubmit}>...</form>;
+const ShippingForm = memo(function ShippingForm({
+  submitAction,
+}: {
+  submitAction: (data: FormData) => void | Promise<void>;
+}) {
+  // FormData는 onSubmit이 아니라 함수 action이 받는다(React 19부터).
+  // action이 throw 없이 끝나면 비제어 필드가 초기화된다
+  return <form action={submitAction}>...</form>;
 });
 
 function ProductPage({ productId }: { productId: string }) {
-  const handleSubmit = useCallback(
+  const submitAction = useCallback(
     (data: FormData) => submit(productId, data),
     [productId]
   );
-  return <ShippingForm onSubmit={handleSubmit} />;
+  return <ShippingForm submitAction={submitAction} />;
 }
 
 // ❌ memo 없는 자식 — useCallback은 효과 없음
@@ -278,16 +287,23 @@ function Parent() {
 }
 
 // ✅ 예외 — 경로 1: 자식 내부에서 effect 의존성으로 쓰임
-function Search({ onResults }: { onResults: (r: Result[]) => void }) {
-  // memo가 없어도 onResults 참조가 안정적이어야 effect가 무한 재실행되지 않는다
+function ChatConnection({ createOptions }: { createOptions: () => ConnectionOptions }) {
+  // memo가 없어도 createOptions 참조가 안정적이어야 부모가 리렌더될 때마다 재연결하지 않는다
   useEffect(() => {
-    fetchResults(query).then(onResults);
-  }, [query, onResults]);
+    const connection = createConnection(createOptions());
+    connection.connect();
+    return () => connection.disconnect();
+  }, [createOptions]);
   return null;
+}
+
+function ChatRoom({ roomId }: { roomId: string }) {
+  const createOptions = useCallback(() => ({ serverUrl: SERVER_URL, roomId }), [roomId]);
+  return <ChatConnection createOptions={createOptions} />;
 }
 ```
 
-→ `memo` 없는 자식에 `useCallback`을 쓰는 게 정당화되는 유일한 경우는 **자식 내부에서 그 함수가 Hook 의존성으로 쓰일 때**다 (위 `Search` 예시).
+→ `memo` 없는 자식에 `useCallback`을 쓰는 게 정당화되는 유일한 경우는 **자식 내부에서 그 함수가 Hook 의존성으로 쓰일 때**다 (위 `ChatConnection` 예시). 함수 대신 `roomId`만 넘기고 옵션을 Effect 안에서 만들 수 있으면 그쪽이 더 낫다. `useCallback`이 필요 없어진다.
 
 ***
 
@@ -310,7 +326,7 @@ function Search({ onResults }: { onResults: (r: Result[]) => void }) {
 
 ### Props 비교는 얕은 비교 (`Object.is`)
 
-> "React는 기본적으로 `Object.is`로 각 Props를 비교합니다. 즉, 각각의 새로운 Prop가 이전 Prop와 참조가 동일한지 여부를 고려합니다."
+> "React는 기본적으로 `Object.is`로 각 Props를 비교합니다. ... 즉, 각각의 새로운 Prop가 이전 Prop와 참조가 동일한지 여부를 고려합니다."
 >
 > — [React 문서 · memo](https://react.dev/reference/react/memo)
 
@@ -340,13 +356,13 @@ const handleClick = useCallback(() => log(), []);
 
 ### Pitfall 2 — Wrapper에 `memo`보다 children composition이 먼저
 
-대전제(§4) 직전 §3에서 인용한 공식 권고 첫 번째 항목을 다시 가져오면:
+§3에서 인용한 공식 권고 첫 번째 항목은 `memo` 문서에도 있다:
 
 > "컴포넌트가 다른 컴포넌트를 시각적으로 감쌀 때 **JSX를 자식으로 받아들이도록 하세요.**"
 >
-> — [React 문서 · useCallback](https://react.dev/reference/react/useCallback) (§3)
+> — [React 문서 · memo](https://react.dev/reference/react/memo)
 
-Wrapper가 리렌더 문제를 일으킨다고 해서 바로 `memo`로 감싸는 것은 잘못된 순서다. **부모에서 변경되는 props 자체를 줄이고** `children`으로 받는 구조로 바꾸는 것이 우선이다. children은 부모 리렌더와 무관하게 동일 참조로 전달되므로 `memo` 없이도 자식 트리 리렌더를 회피할 수 있다.
+Wrapper가 리렌더 문제를 일으킨다고 해서 바로 `memo`로 감싸는 것은 잘못된 순서다. **부모에서 변경되는 props 자체를 줄이고** `children`으로 받는 구조로 바꾸는 것이 우선이다. Wrapper가 **자기 state로** 리렌더될 때는 `children`이 이전과 같은 참조이므로 `memo` 없이도 자식 트리 리렌더를 건너뛴다. Wrapper를 쓰는 쪽이 리렌더되면 JSX가 새로 만들어져 자식도 리렌더된다(React Compiler가 그 JSX를 메모이즈하면 건너뛴다).
 
 ```tsx
 // ❌ Wrapper에 memo — 새 prop이 추가될 때마다 안정화 책임이 늘어난다
@@ -368,12 +384,20 @@ const Shell = memo(function Shell({
   );
 });
 
-// ✅ children composition — Shell은 단순해지고, 자식 렌더는 부모가 관리
+// ✅ children composition — Shell은 자기 state만 관리하고, 자식 JSX는 사용처가 만든다
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="shell">{children}</div>;
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  return (
+    <div className={isCollapsed ? 'shell shell--collapsed' : 'shell'}>
+      <button type="button" onClick={() => setIsCollapsed((prev) => !prev)}>
+        {isCollapsed ? '펼치기' : '접기'}
+      </button>
+      {children}
+    </div>
+  );
 }
 
-// 사용처: 자식 트리는 부모가 리렌더돼도 동일 참조로 전달된다
+// 사용처: Shell의 isCollapsed가 바뀌어도 children은 같은 참조라 자식은 리렌더되지 않는다
 <Shell>
   <Header />
   <Sidebar />
@@ -438,7 +462,7 @@ function VirtualList({ items }: { items: Item[] }) {
 - **인라인 prop으로 `memo` 사용** — `<Child config={{ a: 1 }} />`처럼 매번 새 객체를 만들면 `memo`는 즉시 무력화된다. §7의 4번째 체크박스가 이를 차단한다.
 - **`memo` 없는 자식에 `useCallback`** — 자식은 어차피 부모 리렌더와 함께 리렌더된다. 참조 안정화의 의미가 없다. §6의 함정 참조.
 - **`useMemo`에 의존한 정확성** — `useMemo`/`useCallback`/`memo`는 캐시를 *보장하지 않는다*. 정확성은 다른 방법으로. §4 대전제.
-- **모든 컴포넌트에 `memo` 도배** — 비교 비용이 메모이제이션 이득을 초과한다. §7의 4가지 조건 체크리스트를 통과한 곳에만.
+- **모든 컴포넌트에 `memo` 도배** — 조건에 맞지 않으면 이득이 없고 코드 가독성만 떨어진다. §7의 4가지 조건 체크리스트를 통과한 곳에만.
 
 ***
 
