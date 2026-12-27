@@ -4,6 +4,13 @@
 >
 > 기준: WCAG 2.2 Level AA (GitHub, GOV.UK, Shopify 등 업계 표준)
 
+## 목차
+
+- [Frequent Violations](#frequent-violations)
+- [Layer 1: Verification Checklist](#layer-1-verification-checklist) — 컴포넌트·페이지 단위
+- [Layer 2: Decision Tables](#layer-2-decision-tables) — 시맨틱 HTML vs ARIA, 중첩 해소, 커스텀 위젯, aria-live, 포커스, 폼 에러
+- [Layer 3: Stack Facts](#layer-3-stack-facts) — Radix 자동 처리, shadcn 갭, Next.js App Router, 테스트
+
 ***
 
 ## Frequent Violations
@@ -13,7 +20,7 @@
 1. `<div onClick>` / `<span onClick>` — `<button>` 또는 `<a href>` 사용
 2. 아이콘 버튼에 접근 이름 누락 — `<span className="sr-only">` 또는 `aria-label`
 3. 폼 입력에 `<label>` 미연결 — shadcn Form 밖에서 직접 폼 만들 때 특히 주의
-4. `role="alert"` 남용 — 개별 필드 에러에 사용하면 인지 과부하
+4. `role="alert"` 남용 — 개별 필드 에러에 사용하면 인지 과부하. shadcn `FieldError`는 내장돼 있다 (→ Form error strategy)
 5. 인터랙티브 요소 중첩 — `<Link><Button/></Link>`, 카드 `<button>` 안의 삭제 `<button>`. HTML content model 위반, 포커스 순서가 꼬인다 (→ Layer 2 "인터랙티브 요소 중첩 해소")
 6. `<form>` 없이 `<input>` + `onClick` 버튼 — Enter 제출·autocomplete 상실. `<form>` 안 `<button>`은 기본 `type="submit"`이므로 단순 버튼은 `type="button"` 명시
 7. `<tr onClick>` — 키보드 포커스 불가, 스크린 리더에 "클릭 가능" 정보가 전달되지 않는다
@@ -90,7 +97,7 @@
 
 | 상황 | 해결 |
 |---|---|
-| 버튼처럼 보이는 링크 `<Link><Button/></Link>` | 다형 렌더링 — shadcn `<Button asChild><Link/></Button>`, TDS류는 `<Button as="a" href>` |
+| 버튼처럼 보이는 링크 `<Link><Button/></Link>` | 다형 렌더링 — shadcn은 Radix 기반이면 `<Button asChild><Link/></Button>`, Base UI 기반이면 `<Button render={<Link/>}>`. TDS류는 `<Button as="a" href>` |
 | 카드 전체 클릭 + 내부 삭제 버튼 | 컨테이너 `div` + 투명 absolute 버튼(`inset-0 opacity-0`) + 내부 버튼은 `relative z-10`. 포커스 링은 `.wrapper:focus-within` |
 | 테이블 행 전체 클릭 `<tr onClick>` | `tr`를 `relative`로, 셀 안 `<a aria-label="자세히 보기">`에 `after:absolute after:inset-0`으로 클릭 영역만 확장 |
 
@@ -157,7 +164,14 @@ const handleDelete = (id: string, index: number) => {
 | 제출 실패 | 인라인 + 폼 상단 요약 | 요약만 `role="alert"`, 개별 필드는 `aria-describedby` |
 | 서버 에러 | Toast 또는 배너 | Toast 자체가 `aria-live="polite"` |
 
-shadcn `FormControl`은 `aria-invalid`와 `aria-describedby`를 자동 관리하지만, `aria-required`와 `aria-live`(FormMessage)는 수동 추가가 필요하다.
+shadcn은 어떤 폼 컴포넌트를 쓰는지에 따라 할 일이 다르다.
+
+| | `Field` + `Controller` (현재 공식 방식) | `Form` + `FormField` (이전 방식) |
+|---|---|---|
+| `aria-invalid` | **직접** — `aria-invalid={fieldState.invalid}` | 자동 |
+| `aria-describedby` | **직접** — `FieldError`에 `id`를 주고 연결 | 자동 |
+| 에러 공지 | `FieldError`에 `role="alert"` 내장. 폼 상단 요약도 두면 중복 낭독되므로 `role={undefined}`로 끈다 | `FormMessage`에 `aria-live="polite"` 추가 |
+| `aria-required` | 직접 | 직접 |
 
 ***
 
@@ -173,8 +187,7 @@ Radix는 **구조적 ARIA**(role, aria-expanded 등), **포커스 관리**(트�
 
 | 갭 | 대응 |
 |---|---|
-| FormMessage에 `aria-live` 없음 | `aria-live="polite"` 추가 |
-| Form에 `aria-required` 없음 | Input에 수동 추가 |
+| 폼 필드의 ARIA 연결 | 위 Form error strategy 표 |
 | DialogDescription 누락 시 production에서 경고 없음 | 항상 포함하거나 `aria-describedby={undefined}`로 opt-out |
 
 > 📎 출처: shadcn form.tsx 소스, shadcn-ui/ui #8431, #9249
@@ -206,11 +219,11 @@ export default function Loading() {
 
 자동화 도구는 WCAG 이슈의 30~57%만 탐지한다 (Deque 공식). 나머지는 수동 테스트가 필수다.
 
-**자동화:** vitest-axe (컴포넌트 단위, **jsdom 필수** — Happy DOM 미지원), @axe-core/playwright (E2E 페이지 레벨, `withTags(['wcag2a', 'wcag2aa'])`)
+**자동화:** vitest-axe (컴포넌트 단위, **jsdom 필수** — Happy DOM 미지원), @axe-core/playwright (E2E 페이지 레벨, `withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])` — 태그는 버전별로 나뉘어 있어 앞의 둘만 쓰면 2.1·2.2 기준을 검사하지 않는다)
 
 **수동:** 키보드만으로 전체 흐름 탐색, macOS VoiceOver로 주요 흐름 검증
 
-**린팅:** `eslint-plugin-jsx-a11y` — Next.js에는 접근성 린트 규칙이 없으므로 별도 설치 필요. `flatConfigs.recommended`에서 **`control-has-associated-label`은 꺼져 있으므로 `error`로 직접 켠다.** 디자인 시스템 컴포넌트는 매핑하지 않으면 검사 대상이 아니다 — `settings['jsx-a11y']`에 `components: { Button: 'button', Txt: 'span' }`, `as` prop 패턴이면 `polymorphicPropName: 'as'`를 설정한다 (shadcn `asChild`는 해당 없음). ([FF · 디자인 시스템과 결합하기](https://frontend-fundamentals.com/a11y/eslint/design-system.html))
+**린팅:** `eslint-plugin-jsx-a11y` — `eslint-config-next`는 이 중 6개 규칙(`alt-text`, `aria-*` 등)만 경고로 켠다. 나머지를 쓰려면 `flatConfigs.recommended`를 직접 추가한다. ESLint 10 지원 여부는 설치 전에 `npm view eslint-plugin-jsx-a11y peerDependencies`로 확인한다. `flatConfigs.recommended`에서 **`control-has-associated-label`은 꺼져 있으므로 `error`로 직접 켠다.** 디자인 시스템 컴포넌트는 매핑하지 않으면 검사 대상이 아니다 — `settings['jsx-a11y']`에 `components: { Button: 'button', Txt: 'span' }`, `as` prop 패턴이면 `polymorphicPropName: 'as'`를 설정한다 (shadcn `asChild`는 해당 없음). ([FF · 디자인 시스템과 결합하기](https://frontend-fundamentals.com/a11y/eslint/design-system.html))
 
 > 📎 출처: WebAIM Million 2026, Deque 자동화 연구, A11Y Project Checklist
 

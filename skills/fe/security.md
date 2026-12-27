@@ -17,7 +17,13 @@
 
 ## 1. Next.js가 보호하는 것 vs 개발자 책임
 
-프레임워크가 자동으로 처리하는 영역과 개발자가 반드시 추가해야 하는 영역을 혼동하면 "프레임워크를 쓰니까 안전하다"는 잘못된 안심이 생긴다.
+### 버전부터 확인
+
+Next.js·React에는 인증 없이 원격 코드를 실행하는 취약점이 여러 번 나왔다. 코드가 안전해도 버전이 낮으면 뚫리므로 코드보다 먼저 확인한다.
+
+1. 새 프로젝트는 최신 안정판, 기존 프로젝트는 **쓰던 메이저의 최신 패치**를 쓴다.
+2. `pnpm audit`과 [Next.js](https://github.com/vercel/next.js/security/advisories) · [React](https://github.com/facebook/react/security/advisories) 공지에서 설치된 버전이 영향 범위인지 본다.
+3. 간접 의존성은 lockfile에 옛 버전이 남을 수 있다. 특히 `sharp`(이미지 최적화)와 `react-server-dom-*`를 `pnpm why <패키지>`로 확인한다.
 
 ### 프레임워크가 자동 처리
 
@@ -151,7 +157,7 @@ export default async function AdminPage() {
 
 ### proxy.ts 런타임
 
-`proxy.ts`는 **Node.js 런타임**에서 실행된다 (`middleware.ts`는 Edge가 기본이었고, Node.js 런타임은 15.2 실험 지원 → 15.5 정식 지원 → 16에서 기본값이 됐다 — [proxy.mdx 버전 이력](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/03-api-reference/03-file-conventions/proxy.mdx)). Node.js API를 자유롭게 쓸 수 있지만, 기존에 Edge Runtime 전제로 작성된 auth 라이브러리 코드가 있다면 호환성 확인이 필요하다.
+`proxy.ts`는 **Node.js 런타임**에서 실행된다 (`middleware.ts`는 Edge가 기본이었고, Node.js 런타임은 15.2 실험 지원 → 15.5 정식 지원 → 16에서 기본값이 됐다 — [proxy.mdx 버전 이력](https://nextjs.org/docs/app/api-reference/file-conventions/proxy)). Node.js API를 자유롭게 쓸 수 있지만, 기존에 Edge Runtime 전제로 작성된 auth 라이브러리 코드가 있다면 호환성 확인이 필요하다.
 
 **matcher를 지정하지 않으면 Proxy는 정적 파일·이미지 최적화·`public/` 자산까지 모든 요청에서 실행된다.** 정적 자산·prefetch처럼 Proxy가 필요 없는 요청은 matcher로 제외해 실행 범위를 좁힌다. 공식 예시는 `api`도 제외하므로, Proxy에서 API 경로 세션을 확인한다면 `api`는 빼지 않는다.
 
@@ -159,7 +165,7 @@ export default async function AdminPage() {
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)'] }
 ```
 
-> 📎 출처: [proxy.mdx · Matcher](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/03-api-reference/03-file-conventions/proxy.mdx) — "If no `matcher` is specified, the Proxy will run on every request" · prefetch 제외(`missing` 헤더) 예시는 [CSP 가이드](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/02-guides/content-security-policy.mdx)
+> 📎 출처: [proxy.mdx · Matcher](https://nextjs.org/docs/app/api-reference/file-conventions/proxy) — "If no `matcher` is specified, the Proxy will run on every request" · prefetch 제외(`missing` 헤더) 예시는 [CSP 가이드](https://nextjs.org/docs/app/guides/content-security-policy)
 
 ***
 
@@ -192,10 +198,22 @@ import 'server-only' // 이 파일을 Client Component에서 import하면 빌드
 
 export async function getUserById(id: string) {
   const session = await auth()
-  if (!session) throw new Error('Unauthorized')
-  return db.user.findUnique({ where: { id } })
+  if (!session?.user) throw new Error('Unauthorized')
+
+  // 인가 — 로그인만 확인하면 id를 바꿔 남의 정보를 조회할 수 있다 (IDOR)
+  if (session.user.id !== id && session.user.role !== 'admin') {
+    throw new Error('Forbidden')
+  }
+
+  // 레코드 전체가 아니라 필요한 필드만 반환
+  return db.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, email: true, avatarUrl: true },
+  })
 }
 ```
+
+> 📎 출처: [Next.js 데이터 보안 가이드 · Data Access Layer](https://nextjs.org/docs/app/guides/data-security#data-access-layer) — DAL은 서버에서만 실행하고, 인가를 확인하고, 최소한의 DTO만 반환한다
 
 ### 환경 변수
 
@@ -221,7 +239,7 @@ NEXT_PUBLIC_SENTRY_DSN=https://...
 ```tsx
 // ❌ URL 파라미터로 권한 결정 — 누구나 ?isAdmin=true 추가 가능
 export default async function Page({ searchParams }) {
-  const isAdmin = searchParams.get('isAdmin')
+  const { isAdmin } = await searchParams // Next.js 15부터 Promise
   if (isAdmin) return <AdminView />
 }
 
@@ -261,9 +279,14 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-nonce', nonce)
   requestHeaders.set('Content-Security-Policy', cspHeader)
 
-  return NextResponse.next({ request: { headers: requestHeaders } })
+  const response = NextResponse.next({ request: { headers: requestHeaders } })
+  // 브라우저는 응답 헤더만 적용한다. 요청 헤더는 Next.js가 nonce를 읽어 스크립트에 붙이는 데 쓴다
+  response.headers.set('Content-Security-Policy', cspHeader)
+  return response
 }
 ```
+
+> 📎 출처: [Next.js CSP Guide · Adding a nonce with Proxy](https://nextjs.org/docs/app/guides/content-security-policy#adding-a-nonce-with-proxy)
 
 ### `unsafe-eval` / `unsafe-inline` 사용 기준
 
@@ -276,7 +299,7 @@ export function proxy(request: NextRequest) {
 
 ### PPR과 Nonce 비호환
 
-**Partial Prerendering (PPR)과 nonce 기반 CSP는 호환되지 않는다.** 정적 셸 스크립트가 nonce에 접근할 수 없기 때문이다. PPR을 사용하는 페이지는 정적 CSP(`unsafe-inline` 필요) 또는 SRI 기반 전략을 사용한다.
+**Partial Prerendering (PPR)과 nonce 기반 CSP는 호환되지 않는다.** 정적 셸 스크립트가 nonce에 접근할 수 없기 때문이다. `cacheComponents: true`를 켜면 PPR이 기본 동작이므로 이 제약이 앱 전체에 걸린다(`create-next-app`은 App Router에서 이 옵션을 기본으로 켠다). PPR을 사용하는 페이지는 정적 CSP(`unsafe-inline` 필요) 또는 SRI 기반 전략을 사용한다.
 
 > 📎 출처: [Next.js CSP Guide](https://nextjs.org/docs/app/guides/content-security-policy)
 
@@ -355,7 +378,7 @@ const user = await db.user.findUnique({
 ```tsx
 // ❌ GET 요청으로 mutation — CSRF 위험 패턴
 export default async function Page({ searchParams }) {
-  if (searchParams.get('logout')) {
+  if ((await searchParams).logout) {
     (await cookies()).delete('AUTH_TOKEN')
   }
 }

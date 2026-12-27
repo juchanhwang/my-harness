@@ -33,16 +33,30 @@ const apiClient = axios.create({
   timeout: 10000,
 });
 
+// 동시에 401을 받은 요청들이 갱신 한 번을 함께 기다리게 한다
+let refreshing: Promise<void> | null = null;
+
+function refreshOnce() {
+  // refreshToken()은 apiClient가 아닌 기본 axios·fetch로 요청한다.
+  // apiClient를 쓰면 갱신 요청의 401도 이 인터셉터로 들어와 서로 기다리며 멈춘다.
+  refreshing ??= refreshToken().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const { response } = error;
+    const { response, config } = error;
 
-    // 401: 인증 만료 → 토큰 갱신 시도
-    if (response?.status === 401) {
+    // 401: 인증 만료 → 토큰 갱신 후 한 번만 재시도
+    // _retry가 없으면 갱신 후에도 401일 때 갱신·재시도가 끝없이 반복된다
+    if (response?.status === 401 && !config._retry) {
+      config._retry = true;
       try {
-        await refreshToken();
-        return apiClient(error.config); // 원래 요청 재시도
+        await refreshOnce();
+        return apiClient(config); // 원래 요청 재시도
       } catch {
         redirectToLogin();
         return Promise.reject(error);
@@ -62,9 +76,11 @@ apiClient.interceptors.response.use(
 export default apiClient;
 ```
 
+> 📎 출처: [axios · Token refresh](https://axios.rest/pages/advanced/authentication.html#token-refresh) — `_retry` 표시와 갱신 중복 방지
+
 #### fetch 기반 대안 (Next.js App Router)
 
-PA 프로젝트처럼 Next.js App Router를 사용하는 경우, Axios 대신 `fetch` 래퍼를 사용할 수 있다.
+Next.js App Router를 사용하는 경우, Axios 대신 `fetch` 래퍼를 사용할 수 있다.
 
 ```tsx
 // lib/api-client.ts
@@ -131,7 +147,7 @@ export function useOrders() {
 
 > **⚠️ 먼저 선택지를 확인하라.** 아래 클래스 구현은 **Next.js App Router 외부**(순수 React SPA, 섹션 단위 미세 제어) 또는 학습용 참고를 위한 것이다. 실무에서는 다음을 우선 사용한다:
 >
-> 1. **Next.js App Router** → `app/error.tsx` / `app/global-error.tsx` 파일 컨벤션. 라우트 세그먼트 자동 경계, `reset()` 기본 제공. (→ [`error-handling.md`](vendor/vercel/nextjs/references/error-handling.md) 참조)
+> 1. **Next.js App Router** → `app/error.tsx` / `app/global-error.tsx` 파일 컨벤션. 라우트 세그먼트 자동 경계. 다시 시도는 `retry()`를 쓴다(다시 가져와서 렌더). `reset()`은 다시 가져오지 않고 에러 상태만 지운다. `retry`는 Next.js 16.3부터 정식이다. (→ [`error-handling.md`](vendor/vercel/nextjs/references/error-handling.md) 참조)
 > 2. **세그먼트 내부 섹션 경계가 필요한 경우** → [`react-error-boundary`](https://github.com/bvaughn/react-error-boundary) 라이브러리. `<ErrorBoundary>` + `useErrorBoundary()` 훅 제공, `fallbackRender`/`onReset`/`resetKeys` 등 기본 내장.
 > 3. **위 두 가지로 해결 안 되는 특수 요구**(예: 커스텀 에러 타입 분기, 외부 로거 강제 주입) → 아래 클래스 구현 참고.
 
@@ -390,24 +406,47 @@ function useInfiniteUsers() {
 
 ## 9. React Query 설정 가이드
 
-```tsx
-// lib/query-client.ts
-import { QueryClient } from '@tanstack/react-query';
+SSR을 쓰면 `queryClient`를 파일 최상위에서 만들지 않는다. 서버에서는 모듈이 여러 요청에 재사용되어 **한 사용자의 캐시가 다른 사용자에게 보인다.** 서버는 요청마다 새로 만들고, 브라우저는 하나를 재사용한다.
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,        // 30초간 fresh
-      gcTime: 5 * 60_000,       // 5분간 캐시 유지
-      retry: 2,                  // 2회 재시도
-      refetchOnWindowFocus: false,
+```tsx
+// app/providers.tsx
+'use client';
+
+import { environmentManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 30_000,        // 30초간 fresh. SSR에서는 0보다 커야 클라이언트가 바로 다시 요청하지 않는다
+        retry: 2,                  // 2회 재시도
+        refetchOnWindowFocus: false,
+      },
+      mutations: {
+        retry: 0,                  // mutation은 재시도 안 함
+      },
     },
-    mutations: {
-      retry: 0,                  // mutation은 재시도 안 함
-    },
-  },
-});
+  });
+}
+
+let browserQueryClient: QueryClient | undefined;
+
+function getQueryClient() {
+  if (environmentManager.isServer()) return makeQueryClient(); // 서버: 항상 새로 만든다
+  browserQueryClient ??= makeQueryClient(); // 브라우저: 첫 렌더링이 suspend돼도 같은 것을 쓴다
+  return browserQueryClient;
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  return <QueryClientProvider client={getQueryClient()}>{children}</QueryClientProvider>;
+}
 ```
+
+- **`environmentManager`가 없는 버전**: `isServer`를 import해 `if (isServer)`로 쓴다.
+- **`gcTime`**: `defaultOptions`에 유한한 값을 넣지 않는다. 서버에도 적용되어, 응답이 끝난 요청이 그 시간만큼 메모리에 남는다. 브라우저에서만 바꾸려면 `environmentManager.isServer() ? Infinity : <값>`으로 쓴다.
+- **SSR이 없는 SPA**: 최상위에서 하나만 만들어도 된다.
+
+> 📎 출처: TanStack Query [Advanced SSR · Initial setup](https://tanstack.com/query/latest/docs/framework/react/guides/advanced-ssr#initial-setup) · [SSR · High memory consumption on server](https://tanstack.com/query/latest/docs/framework/react/guides/ssr#high-memory-consumption-on-server)
 
 ### Query Key 컨벤션
 
@@ -426,7 +465,8 @@ const queryKeys = {
 // 사용
 useQuery({ queryKey: queryKeys.orders.detail(orderId), queryFn: ... });
 
-// 전체 주문 관련 캐시 무효화
+// 전체 주문 관련 캐시 무효화 (컴포넌트·훅 안에서)
+const queryClient = useQueryClient();
 queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
 ```
 

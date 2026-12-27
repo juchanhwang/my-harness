@@ -2,6 +2,14 @@
 
 > TDS(Toss Design System) 패턴을 참고한 컴포넌트 설계 원칙. shadcn/ui 기반으로 커스텀 디자인 시스템을 구축한다.
 
+## 목차
+
+- [1. TDS (Toss Design System) 패턴](#1-tds-toss-design-system-패턴) — 핵심 원칙, 컴포넌트 계층
+- [2. 컴포넌트 설계 원칙](#2-컴포넌트-설계-원칙) — Headless + Styled, Compound Component, cva
+- [3. shadcn/ui 활용 패턴](#3-shadcnui-활용-패턴) — 원칙, 커스텀
+- [4. 토큰 기반 스타일링](#4-토큰-기반-스타일링) — Design Tokens, `cn`
+- [5. 컴포넌트 문서화](#5-컴포넌트-문서화)
+
 ***
 
 ## 1. TDS (Toss Design System) 패턴
@@ -106,7 +114,7 @@ Card.Content = function CardContent({ children }: PropsWithChildren) {
 import { cva, type VariantProps } from 'class-variance-authority';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
@@ -170,66 +178,39 @@ components/
 
 ### Design Tokens
 
-"디자인 시스템의 기본 값(색상, 간격, 폰트 등)을 CSS 변수로 정의"한다.
+"디자인 시스템의 기본 값(색상, 간격, 폰트 등)을 CSS 변수로 정의"한다. Tailwind v4는 `@theme`에 적은 변수로 유틸리티 클래스를 만든다. `tailwind.config.ts`는 쓰지 않는다. 테마로 바뀌는 값을 `:root`/`.dark`에 두고 `@theme inline`으로 연결하는 이유는 [styling.md §2](styling.md#2-디자인-토큰--theme-inline-패턴) 참조.
 
 ```css
 /* globals.css */
+@import "tailwindcss";
+
+/* 테마에 따라 바뀌는 값 */
 :root {
-  /* Colors */
-  --color-primary: 221.2 83.2% 53.3%;
-  --color-primary-foreground: 210 40% 98%;
-  --color-secondary: 210 40% 96.1%;
-  --color-destructive: 0 84.2% 60.2%;
-
-  /* Spacing */
-  --spacing-xs: 0.25rem;
-  --spacing-sm: 0.5rem;
-  --spacing-md: 1rem;
-  --spacing-lg: 1.5rem;
-  --spacing-xl: 2rem;
-
-  /* Border Radius */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-
-  /* Typography */
-  --font-sans: 'Pretendard', -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --primary: oklch(0.55 0.22 263);
+  --primary-foreground: oklch(0.985 0 0);
+  --radius: 0.625rem;
 }
-
 .dark {
-  --color-primary: 217.2 91.2% 59.8%;
-  /* ... dark mode tokens */
+  --primary: oklch(0.65 0.19 260);
+}
+
+@theme inline {
+  --color-primary: var(--primary);                        /* bg-primary, text-primary */
+  --color-primary-foreground: var(--primary-foreground);
+  --radius-lg: var(--radius);                             /* rounded-lg */
+}
+
+/* 바뀌지 않는 값 */
+@theme {
+  --font-sans: 'Pretendard', -apple-system, sans-serif;   /* font-sans */
+  --text-title: 1.5rem;                                   /* text-title */
+  --text-title--line-height: 1.3;
+  --spacing-gutter: 1.25rem;                              /* p-gutter, gap-gutter */
 }
 ```
 
-### Tailwind CSS 연동
-
-```js
-// tailwind.config.ts
-export default {
-  theme: {
-    extend: {
-      colors: {
-        primary: 'hsl(var(--color-primary))',
-        'primary-foreground': 'hsl(var(--color-primary-foreground))',
-        secondary: 'hsl(var(--color-secondary))',
-        destructive: 'hsl(var(--color-destructive))',
-      },
-      borderRadius: {
-        sm: 'var(--radius-sm)',
-        md: 'var(--radius-md)',
-        lg: 'var(--radius-lg)',
-      },
-      fontFamily: {
-        sans: ['var(--font-sans)'],
-        mono: ['var(--font-mono)'],
-      },
-    },
-  },
-};
-```
+- **간격 토큰에 `xs`·`sm`·`md`·`lg`·`xl` 이름을 쓰지 않는다.** `--spacing-md`를 만들면 `max-w-md`가 28rem이 아니라 그 간격 값이 된다. 용도로 이름을 짓는다(`gutter`, `section`).
+- 글자 크기·radius·shadow·spacing 토큰을 추가하면 `cn()`에도 등록한다([styling.md §4](styling.md#4-cn--클래스-병합)).
 
 ### cn 유틸리티
 
@@ -251,7 +232,7 @@ Storybook으로 컴포넌트를 문서화하고, 인터랙티브하게 테스트
 
 ```tsx
 // Button.stories.tsx
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'; // 설치한 프레임워크 패키지. Vite 앱은 '@storybook/react-vite'
 import { Button } from './button';
 
 const meta: Meta<typeof Button> = {

@@ -45,15 +45,13 @@ const Dashboard = async () => {
 
 ### 2. Non-Serializable Props to Client Components
 
-Props passed from Server → Client must be JSON-serializable.
+Props passed from Server → Client must be [serializable by React](https://react.dev/reference/rsc/use-client#serializable-types). This is wider than JSON: `Date`, `Map`, `Set`, `BigInt`, typed arrays and Promises are supported.
 
 **Detect:** Server component passes these to a client component:
 - Functions (except Server Actions with `'use server'`)
-- `Date` objects
-- `Map`, `Set`, `WeakMap`, `WeakSet`
+- `WeakMap`, `WeakSet`
 - Class instances
 - `Symbol` (unless globally registered)
-- Circular references
 
 ```tsx
 // Bad: Function prop
@@ -73,38 +71,24 @@ export function ClientButton() {
 ```
 
 ```tsx
-// Bad: Date object (silently becomes string, then crashes)
+// Valid: Date stays a Date on the client
 // page.tsx (server)
 export default async function Page() {
   const post = await getPost()
-  return <PostCard createdAt={post.createdAt} /> // Date object
-}
-
-// PostCard.tsx (client) - will crash on .getFullYear()
-'use client'
-export function PostCard({ createdAt }: { createdAt: Date }) {
-  return <span>{createdAt.getFullYear()}</span> // Runtime error!
-}
-
-// Good: Serialize to string on server
-// page.tsx (server)
-export default async function Page() {
-  const post = await getPost()
-  return <PostCard createdAt={post.createdAt.toISOString()} />
+  return <PostCard createdAt={post.createdAt} />
 }
 
 // PostCard.tsx (client)
 'use client'
-export function PostCard({ createdAt }: { createdAt: string }) {
-  const date = new Date(createdAt)
-  return <span>{date.getFullYear()}</span>
+export function PostCard({ createdAt }: { createdAt: Date }) {
+  return <span>{createdAt.getFullYear()}</span>
 }
 ```
 
 ```tsx
 // Bad: Class instance
 const user = new UserModel(data)
-<ClientProfile user={user} /> // Methods will be stripped
+<ClientProfile user={user} /> // Error: only plain objects are supported
 
 // Good: Pass plain object
 const user = await getUser()
@@ -112,12 +96,8 @@ const user = await getUser()
 ```
 
 ```tsx
-// Bad: Map/Set
+// Valid: Map/Set
 <ClientComponent items={new Map([['a', 1]])} />
-
-// Good: Convert to array/object
-<ClientComponent items={Object.fromEntries(map)} />
-<ClientComponent items={Array.from(set)} />
 ```
 
 ### 3. Server Actions Are the Exception
@@ -151,8 +131,7 @@ export function ClientForm({ onSubmit }: { onSubmit: (data: FormData) => Promise
 |---------|--------|-----|
 | `'use client'` + `async function` | No | Fetch in server parent, pass data |
 | Pass `() => {}` to client | No | Define in client or use server action |
-| Pass `new Date()` to client | No | Use `.toISOString()` |
-| Pass `new Map()` to client | No | Convert to object/array |
+| Pass `Date`, `Map`, `Set` to client | Yes | - |
 | Pass class instance to client | No | Pass plain object |
 | Pass server action to client | Yes | - |
 | Pass `string/number/boolean` | Yes | - |

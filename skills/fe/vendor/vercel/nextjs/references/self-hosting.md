@@ -29,7 +29,8 @@ This creates a minimal `standalone` folder with only production dependencies:
 ### Dockerfile
 
 ```dockerfile
-FROM node:20-alpine AS base
+# Replace with the current LTS
+FROM node:<LTS 버전>-alpine AS base
 
 # Install dependencies
 FROM base AS deps
@@ -71,8 +72,6 @@ CMD ["node", "server.js"]
 ### Docker Compose
 
 ```yaml
-version: '3.8'
-
 services:
   web:
     build: .
@@ -125,7 +124,9 @@ ISR (Incremental Static Regeneration) uses filesystem caching by default. This *
 
 ### Solution: Custom Cache Handler
 
-Next.js 14+ supports custom cache handlers for shared storage:
+Next.js supports custom cache handlers for shared storage.
+
+**`cacheHandler` (singular) is not used by `'use cache'`.** It covers ISR, route handler responses and optimized images. With Cache Components, also configure [`cacheHandlers`](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheHandlers) (plural), which has a different interface:
 
 ```js
 // next.config.js

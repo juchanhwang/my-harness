@@ -11,7 +11,7 @@
 2. [2. Effect가 불필요한 케이스](#2-effect가-불필요한-케이스) — 파생 값, key 패턴, POST, 체인, 앱 초기화, 외부 스토어
 3. [3. Effect가 필요한 케이스](#3-effect가-필요한-케이스) — DOM 조작, 외부 서비스 연결, 타이머
 4. [4. 데이터 패칭](#4-데이터-패칭) — TanStack Query 사용
-5. [5. Quick Reference — 안티패턴 → 대안](#5-quick-reference--안티패턴--대안)
+5. [5. Quick Reference — 안티패턴 → 대안](#5-quick-reference----안티패턴--대안)
 
 ***
 
@@ -329,6 +329,30 @@ Effect는 **React 외부 시스템과 동기화**할 때 사용한다.
 | 애니메이션 트리거 | CSS transition 시작 | DOM이 준비된 후 실행 |
 | 컴포넌트 표시 추적 | analytics page view | "표시됨" 자체가 원인 |
 
+### 최신 값을 읽지만 재실행 이유는 아닐 때 -- `useEffectEvent`
+
+Effect 안의 로직이 최신 props/state를 읽어야 하지만, 그 값이 바뀌었다고 다시 동기화하면 안 될 때 쓴다(React 19.2부터). 이전처럼 ref에 최신 값을 복사하거나 `exhaustive-deps`를 끄지 않는다.
+
+```tsx
+function ChatRoom({ roomId, theme }: { roomId: string; theme: string }) {
+  const onConnected = useEffectEvent(() => {
+    showNotification('연결됨', theme); // 항상 최신 theme
+  });
+
+  useEffect(() => {
+    const connection = createConnection(roomId);
+    connection.on('connected', () => onConnected());
+    connection.connect();
+    return () => connection.disconnect();
+  }, [roomId]); // theme이 바뀌어도 재연결하지 않는다. onConnected는 넣지 않는다
+}
+```
+
+- Effect나 다른 Effect Event 안에서만 호출한다. 렌더 중에 부르거나 다른 컴포넌트·훅에 넘기지 않는다.
+- **의존성을 줄이려고 쓰지 않는다.** 값이 바뀔 때 다시 실행돼야 하면 의존성에 넣는다.
+
+> 📎 출처: [useEffectEvent](https://react.dev/reference/react/useEffectEvent)
+
 ***
 
 ## 4. 데이터 패칭
@@ -365,6 +389,7 @@ const { data: results } = useSuspenseQuery({
 | `useEffect`로 앱 초기화 | 모듈 스코프 실행 |
 | `useEffect`로 부모에게 알림 | 이벤트 핸들러에서 콜백 호출 / state 끌어올리기 |
 | `useEffect`로 외부 스토어 구독 | `useSyncExternalStore` |
+| 최신 값을 읽으려고 ref에 복사 / `exhaustive-deps` 끄기 | `useEffectEvent` |
 | `useEffect` + `fetch` | TanStack Query / 프레임워크 내장 메커니즘 |
 
 ***

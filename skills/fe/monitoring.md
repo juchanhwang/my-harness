@@ -4,6 +4,14 @@
 
 이 문서는 **에러 추적 + Core Web Vitals 측정 + 알림/로깅**을 다룬다. 사용자 행동 추적과 분석은 [analytics.md](analytics.md), 번들 크기 측정은 [build-optimization.md](build-optimization.md), Next.js SSR 런타임 성능은 [performance-ssr.md](performance-ssr.md), React 렌더링 성능은 [performance-react-rendering.md](performance-react-rendering.md) 참조.
 
+## 목차
+
+- [1. Sentry 에러 추적](#1-sentry-에러-추적) — 설치, 사용자 컨텍스트, 의도적 캡처
+- [2. Core Web Vitals 측정](#2-core-web-vitals-측정) — 임계값, Lab vs Field, `useReportWebVitals`, Speed Insights
+- [3. 알림 설정](#3-알림-설정) — Sentry 규칙, 임계값 원칙
+- [4. 로깅 전략](#4-로깅-전략) — 클라이언트 vs 서버, 로그 레벨
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. Sentry 에러 추적
@@ -16,17 +24,37 @@ npx @sentry/wizard@latest -i nextjs
 ```
 
 ```ts
-// sentry.client.config.ts
+// instrumentation-client.ts — 브라우저. 예전 이름은 sentry.client.config.ts
 import * as Sentry from '@sentry/nextjs';
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
+  integrations: [Sentry.replayIntegration()], // 없으면 아래 replays* 값은 무시된다
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
   environment: process.env.NEXT_PUBLIC_ENV,
 });
 ```
+
+서버는 `sentry.server.config.ts`에서 초기화하고 `instrumentation.ts`가 불러온다. `instrumentation.ts`에는 아래 export도 필요하다. 없으면 Server Component에서 난 에러가 잡히지 않는다.
+
+```ts
+export const onRequestError = Sentry.captureRequestError;
+```
+
+**`dataCollection`을 서버·클라이언트의 `Sentry.init`에 모두 적는다.** Sentry 11부터 이 옵션을 비우면 사용자 정보·쿠키·요청/응답 본문·DB 쿼리 값을 **기본으로 수집한다**(10까지는 `sendDefaultPii`를 켜야 했다).
+
+```ts
+dataCollection: {
+  userInfo: false,
+  cookies: false,
+  httpBodies: [],
+  databaseQueryData: false, // 서버
+},
+```
+
+> 📎 출처: [Sentry · Next.js 설정](https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/) · [v11 마이그레이션](https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md)
 
 ### 1.2 사용자 컨텍스트 추가
 
@@ -74,9 +102,9 @@ try {
 
 최적화 전에 **반드시 측정**한다. 인용은 web.dev (Google Chrome 팀) 공식 문서를 1차 출처로 한다.
 
-### 2.1 Core Web Vitals 임계값 (2026년 기준)
+### 2.1 Core Web Vitals 임계값
 
-현재 안정 Core Web Vitals는 **3개**다 — LCP, INP, CLS. 2025–2026에 추가된 신규 메트릭은 없다.
+안정 Core Web Vitals는 **3개**다 — LCP, INP, CLS.
 
 > "Largest Contentful Paint (LCP), Interaction to Next Paint (INP), and Cumulative Layout Shift (CLS)"
 >
@@ -92,7 +120,7 @@ try {
 
 출처: [LCP](https://web.dev/articles/lcp) · [INP](https://web.dev/articles/inp) · [CLS](https://web.dev/articles/cls)
 
-`web-vitals` npm 라이브러리(v5.2.0) 소스에서도 동일하게 정의된다:
+`web-vitals` npm 라이브러리 소스에서도 동일하게 정의된다:
 
 ```ts
 // node_modules/web-vitals/src/onLCP.ts
@@ -111,7 +139,7 @@ export const CLSThresholds: MetricRatingThresholds = [0.1, 0.25];
 >
 > — [web.dev Blog · INP launch](https://web.dev/blog/inp-cwv-launch)
 
-→ FID를 추적하는 대시보드/알람은 **모두 INP로 교체**해야 한다. `web-vitals` v5에서 `onFID`는 export되지 않는다 (`Metric['name']` 유니온은 `'CLS' | 'FCP' | 'INP' | 'LCP' | 'TTFB'`).
+→ FID를 추적하는 대시보드/알람은 **모두 INP로 교체**해야 한다. `web-vitals`는 v5부터 `onFID`를 export하지 않는다 (`Metric['name']` 유니온은 `'CLS' | 'FCP' | 'INP' | 'LCP' | 'TTFB'`).
 
 ### 2.2 Lab Data vs Field Data — 둘 다 필요하다
 

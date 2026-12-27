@@ -1,6 +1,8 @@
 # Vitest 설정 가이드
 
-React + Next.js 프로젝트의 Vitest 설정 가이드.
+React + Next.js 프로젝트의 Vitest 설정 가이드. 예시는 Vitest 5·MSW 3에서 실행해 확인했다.
+
+> Vitest 5부터 `vite`가 peer dependency이고, `clearMocks` 기본값이 `true`라 호출 기록은 테스트마다 지워지지만 구현은 남는다. `vi.mock`·`vi.hoisted`를 함수나 `describe`·`it` 안에서 부르면 에러가 난다(파일 최상위에서만 호출). — [Vitest 5 이행 가이드](https://vitest.dev/guide/migration)
 
 ***
 
@@ -8,7 +10,7 @@ React + Next.js 프로젝트의 Vitest 설정 가이드.
 
 1. [설치](#설치)
 2. [vitest.config.ts](#vitestconfigts)
-3. [vitest.setup.ts](#vitestsetupts) — MSW, next/navigation, next/image, DOM Mock
+3. [vitest.setup.ts](#vitestsetupts) — MSW, next/navigation, DOM Mock
 4. [Coverage 설정](#coverage-설정)
 5. [스크립트 설정](#스크립트-설정)
 6. [디렉토리 구조](#디렉토리-구조)
@@ -19,8 +21,12 @@ React + Next.js 프로젝트의 Vitest 설정 가이드.
 ## 설치
 
 ```bash
-pnpm add -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event @vitejs/plugin-react jsdom msw
+pnpm add -D vitest vite @vitejs/plugin-react jsdom msw \
+  @testing-library/react @testing-library/dom @testing-library/jest-dom @testing-library/user-event \
+  @vitest/coverage-v8 @vitest/ui
 ```
+
+> `@testing-library/jest-dom`은 메이저마다 지원하는 Vitest가 다르다. 기존 프로젝트에 추가할 때는 `npm view @testing-library/jest-dom peerDependencies`로 맞는 버전을 고른다.
 
 ***
 
@@ -30,7 +36,7 @@ pnpm add -D vitest @testing-library/react @testing-library/jest-dom @testing-lib
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import path from 'node:path';
 
 export default defineConfig({
   plugins: [react()],
@@ -58,23 +64,14 @@ export default defineConfig({
 
     // Alias 설정 (tsconfig paths와 일치시킴)
     alias: {
-      '@': path.resolve(__dirname, './src'),
-      '@/test-utils': path.resolve(__dirname, './src/test-utils'),
+      '@': path.resolve(import.meta.dirname, './src'),
+      '@/test-utils': path.resolve(import.meta.dirname, './src/test-utils'),
     },
 
-    // 격리: forks가 threads보다 MSW/RTL과의 호환성이 좋다 (§성능 최적화 참조)
-    pool: 'forks',
-
-    // `vi.stubGlobal`을 afterEach마다 자동 원복 — 테스트 간 mock 누설 방지.
+    // `vi.stubGlobal`을 각 테스트 **전에** 자동 원복 — 테스트 간 mock 누설 방지.
     // IntersectionObserver/matchMedia 등을 테스트별로 오버라이드할 때 필수.
     // 수동 원복 대안: `afterEach(() => vi.unstubAllGlobals())`
     unstubGlobals: true,
-
-    // Next.js 프로젝트에서만 필요: next/* 서버 전용 모듈이 ESM으로 로드되지 않는 문제 회피.
-    // Next.js가 아니면 이 블록 전체를 제거해도 무방하다.
-    server: {
-      deps: { inline: ['next'] },
-    },
   },
 });
 ```
@@ -89,7 +86,7 @@ import { afterEach, beforeAll, afterAll, vi } from 'vitest';
 import { server } from './src/mocks/server';
 
 // --- MSW ---
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
@@ -112,27 +109,6 @@ vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
 }));
 
-// --- next/image Mock ---
-// `next/image`는 DOM `<img>`에 없는 props를 받는다 (fill, priority, placeholder,
-// blurDataURL, quality, loader, unoptimized, onLoadingComplete, fetchPriority).
-// 이들을 그대로 spread하면 React가 "Received `true` for a non-boolean attribute" 경고를
-//쏟아내고, 경고 노이즈에 묻혀 진짜 경고를 놓치게 된다. 테스트 관점에서 필요한 건
-// src/alt/width/height뿐이므로 나머지는 제거하고 `<img>`에 전달한다.
-// 출처: https://nextjs.org/docs/app/api-reference/components/image
-const NEXT_IMAGE_NON_DOM_PROPS = [
-  'fill', 'priority', 'placeholder', 'blurDataURL', 'quality',
-  'loader', 'loaderFile', 'onLoadingComplete', 'unoptimized', 'fetchPriority',
-] as const;
-
-vi.mock('next/image', () => ({
-  default: (allProps: Record<string, unknown>) => {
-    const props = { ...allProps };
-    for (const key of NEXT_IMAGE_NON_DOM_PROPS) delete props[key];
-    // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-    return <img {...(props as React.ImgHTMLAttributes<HTMLImageElement>)} />;
-  },
-}));
-
 // --- window.matchMedia Mock ---
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -148,19 +124,18 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// --- ResizeObserver Mock ---
-global.ResizeObserver = vi.fn().mockImplementation(() => ({
-  observe: vi.fn(),
-  unobserve: vi.fn(),
-  disconnect: vi.fn(),
-}));
-
-// --- IntersectionObserver Mock ---
-global.IntersectionObserver = vi.fn().mockImplementation(() => ({
-  observe: vi.fn(),
-  unobserve: vi.fn(),
-  disconnect: vi.fn(),
-}));
+// --- ResizeObserver / IntersectionObserver Mock ---
+// `new`로 호출되는 mock은 class나 function이어야 한다. Vitest 4부터 화살표 함수 구현
+// (`vi.fn().mockImplementation(() => ({...}))`)을 `new`로 부르면 "is not a constructor"로 실패한다.
+// 출처: https://v4.vitest.dev/guide/migration
+class ObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+}
+globalThis.ResizeObserver = ObserverStub as unknown as typeof ResizeObserver;
+globalThis.IntersectionObserver = ObserverStub as unknown as typeof IntersectionObserver;
 
 // --- scrollTo Mock ---
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
@@ -168,7 +143,7 @@ window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 
 ### 전역 Mock의 역할 구분
 
-위의 `next/navigation`, `next/image`, `matchMedia`, `ResizeObserver`,
+위의 `next/navigation`, `matchMedia`, `ResizeObserver`,
 `IntersectionObserver`, `scrollTo`는 모두 **no-op 전역 stub**이다. 목적은 단 하나 —
 jsdom에 없거나 Next.js 런타임에서만 존재하는 API를 참조하는 컴포넌트가
 **import/렌더 시점에 터지지 않게** 하는 것이다. 테스트의 기대값을 검증하는 용도가 아니다.
@@ -177,9 +152,9 @@ jsdom에 없거나 Next.js 런타임에서만 존재하는 API를 참조하는 �
 이 no-op을 **테스트 파일 내에서 `vi.stubGlobal`로 오버라이드**한다:
 
 ```tsx
-const mockIntersectionObserver = vi.fn();
-mockIntersectionObserver.mockReturnValue({
-  observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn(),
+// beforeEach나 it 안에서 호출한다. unstubGlobals가 각 테스트 전에 원복하므로 파일 최상위에서 부르면 사라진다
+const mockIntersectionObserver = vi.fn(function () {
+  return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
 });
 vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
 
@@ -188,7 +163,7 @@ vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
 ```
 
 **원복은 자동이 안전하다**. 위 `vitest.config.ts`에 `unstubGlobals: true`를 켜두면 Vitest가
-`afterEach`마다 `vi.unstubAllGlobals()`를 호출한다. 이 옵션이 없으면 한 테스트의 stub이
+각 테스트 전에 `vi.unstubAllGlobals()`를 호출한다. 이 옵션이 없으면 한 테스트의 stub이
 다음 테스트에 누설되어 "왜 observe가 두 번 불리지?" 같은 디버깅 지옥에 빠진다.
 수동 대안: `afterEach(() => vi.unstubAllGlobals())`.
 
@@ -298,31 +273,11 @@ project/
 
 ## 성능 최적화
 
-### 1. 테스트 격리: `pool: 'forks'`
+### 1. 테스트 격리: `pool`
 
-기본 `threads`보다 격리가 확실하고, MSW 관련 이슈가 줄어든다.
+기본값이 `forks`라 따로 설정하지 않는다. `threads`가 더 빠르지만 `process.chdir()`·네이티브 모듈에서 문제가 생길 수 있다. — [pool](https://vitest.dev/config/pool)
 
-```tsx
-test: {
-  pool: 'forks',
-}
-```
-
-### 2. 불필요한 모듈 제외
-
-```tsx
-test: {
-  deps: {
-    optimizer: {
-      web: {
-        include: ['@testing-library/react', '@testing-library/user-event'],
-      },
-    },
-  },
-}
-```
-
-### 3. 타입 체크 분리
+### 2. 타입 체크 분리
 
 Vitest에서 타입 체크를 하지 않고, `tsc --noEmit`으로 별도 실행.
 
@@ -331,7 +286,7 @@ Vitest에서 타입 체크를 하지 않고, `tsc --noEmit`으로 별도 실행.
 pnpm tsc --noEmit && pnpm vitest run
 ```
 
-### 4. 병렬 실행
+### 3. 병렬 실행
 
 ```tsx
 test: {

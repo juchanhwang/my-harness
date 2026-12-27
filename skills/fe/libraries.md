@@ -2,6 +2,14 @@
 
 > 핵심 메시지: **"토스 오픈소스를 적극 활용한다. 검증된 도구가 직접 만든 것보다 낫다."**
 
+## 목차
+
+- [1. es-toolkit — Lodash 대체](#1-es-toolkit--lodash-대체) — 마이그레이션, 주요 기능
+- [2. overlay-kit — 선언적 오버레이 관리](#2-overlay-kit--선언적-오버레이-관리) — `overlay.openAsync`
+- [3. SLASH(`@toss/*`) — 새로 쓰지 않는다](#3-slashtoss--새로-쓰지-않는다)
+- [4. es-hangul — 한글 처리](#4-es-hangul--한글-처리)
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. es-toolkit — Lodash 대체
@@ -22,10 +30,14 @@ groupBy(items, (item) => item.category);
 
 ### 마이그레이션
 
+import 경로만 바꿔서 옮길 때는 **`es-toolkit/compat`**을 쓴다. 기본 `es-toolkit`은 Lodash와 인자가 달라, `groupBy(items, 'category')`처럼 문자열을 넘기면 에러가 나고 `get`·`isEmpty`는 아예 없다.
+
 ```tsx
-// lodash-es → es-toolkit 변경만으로 마이그레이션
-// import { debounce } from 'lodash-es';
-import { debounce } from 'es-toolkit';
+// 1단계: 동작을 유지한 채 교체
+import { debounce, groupBy } from 'es-toolkit/compat';
+
+// 2단계: 함수별로 es-toolkit으로 옮긴다 (번들이 더 작다)
+import { debounce, groupBy } from 'es-toolkit';
 ```
 
 ### 주요 기능
@@ -99,30 +111,17 @@ if (confirmed) {
 
 ***
 
-## 3. SLASH 라이브러리
+## 3. SLASH(`@toss/*`) — 새로 쓰지 않는다
 
-토스 내부 코드의 공개 버전. 일부 패키지는 유지보수가 제한적일 수 있다.
+`toss/slash` 저장소는 보관(archived)됐고 `@toss/react`는 React 18까지만 지원한다. 이미 쓰는 프로젝트가 아니면 아래로 대신한다.
 
-```tsx
-// @toss/react — 쿼리 파라미터, 퍼널 관리
-import { useQueryParam } from '@toss/react';
-
-// @toss/utils — 숫자 포맷, 요청 재시도
-import { formatNumber, retryRequestsOf } from '@toss/utils';
-formatNumber(1234567); // "1,234,567"
-
-// @toss/validators — 한국 특화 검증
-import { isEmail, isPhoneNumber } from '@toss/validators';
-isPhoneNumber('010-1234-5678'); // true
-```
-
-### 주요 패키지
-
-| 패키지 | 용도 |
-|--------|------|
-| `@toss/react` | 쿼리 파라미터, 퍼널 관리 |
-| `@toss/utils` | 숫자 포맷, 요청 재시도 |
-| `@toss/validators` | 한국 특화 검증 (전화번호, 이메일) |
+| 하려던 일 | 대신 쓸 것 |
+|---|---|
+| 쿼리 파라미터 (`useQueryParam`) | `nuqs` — [state-management.md](state-management.md) |
+| 퍼널 (`@toss/use-funnel`) | [`@use-funnel/browser`](https://github.com/toss/use-funnel) (Next.js Pages Router는 `@use-funnel/next`) |
+| 숫자 포맷 (`formatNumber`) | `Intl.NumberFormat` |
+| 요청 재시도 (`retryRequestsOf`) | TanStack Query `retry` |
+| 전화번호·이메일 검증 | Zod 스키마 |
 
 ***
 
@@ -130,7 +129,7 @@ isPhoneNumber('010-1234-5678'); // true
 
 한글 초성 검색, 조사 처리 등 한글 특화 기능. ESM 기반, TypeScript 내장.
 
-> v2 기준 (2.4.0에서 실행 확인). v1의 `chosungIncludes`는 v2에서 제거됐고, `disassemble`은 배열이 아니라 문자열을 반환한다.
+> v2에서 실행해 확인했다. v1의 `chosungIncludes`는 v2에서 제거됐고, `disassemble`은 배열이 아니라 문자열을 반환한다.
 
 ```tsx
 import { disassemble, disassembleToGroups, getChoseong, josa } from 'es-hangul';

@@ -28,6 +28,9 @@ export default function Page() {
 }
 
 // Good: Use dynamic import with ssr: false
+// `ssr: false` is a build error in Server Components, so this file must be a Client Component
+'use client'
+
 import dynamic from 'next/dynamic'
 
 const SomeChart = dynamic(() => import('some-chart-library'), {
@@ -142,7 +145,7 @@ module.exports = {
 Analyze bundle size with the built-in analyzer (Next.js 16.1+):
 
 ```bash
-next experimental-analyze
+next analyze
 ```
 
 This opens an interactive UI to:
@@ -153,7 +156,7 @@ This opens an interactive UI to:
 Save output for comparison:
 
 ```bash
-next experimental-analyze --output
+next analyze --output
 # Output saved to .next/diagnostics/analyze
 ```
 
@@ -161,7 +164,7 @@ Reference: https://nextjs.org/docs/app/guides/package-bundling
 
 ## Migrating from Webpack to Turbopack
 
-Turbopack is the default bundler in Next.js 15+. If you have custom webpack config, migrate to Turbopack-compatible alternatives:
+Turbopack is the default for `next dev` and `next build` in Next.js 16+. With a custom `webpack` config, `next build` fails unless you pass `--webpack`. To migrate, migrate to Turbopack-compatible alternatives:
 
 ```js
 // next.config.js
@@ -177,4 +180,4 @@ module.exports = {
 }
 ```
 
-Reference: https://nextjs.org/docs/app/building-your-application/upgrading/from-webpack-to-turbopack
+Reference: https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack

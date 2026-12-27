@@ -11,6 +11,13 @@ State Colocation은 상태를 **사용되는 곳과 최대한 가까이** 배치
 
 서버 캐시(Server Cache)와 UI 상태(UI State)는 본질적으로 다른 문제이므로 혼합하지 않는다. 상태 분류에 대한 자세한 내용은 [state-management.md](state-management.md)를 참조한다.
 
+## 목차
+
+- [1. 상태 배치 의사결정 플로우차트](#1-상태-배치-의사결정-플로우차트)
+- [2. 패턴별 코드 예시](#2-패턴별-코드-예시) — 로컬 유지, 내리기, 끌어올리기, children 합성, Context
+- [3. 안티패턴](#3-안티패턴) — 이른 Context, 다시 내리지 않는 상태
+- [4. Decision Checklist](#4-decision-checklist)
+
 ***
 
 ## 1. 상태 배치 의사결정 플로우차트
@@ -165,9 +172,9 @@ const AuthContext = createContext<AuthContextType | null>(null);
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   return (
-    <AuthContext.Provider value={{ user, setUser }}>
+    <AuthContext value={{ user, setUser }}>
       {children}
-    </AuthContext.Provider>
+    </AuthContext>
   );
 }
 

@@ -117,15 +117,17 @@ import heroImage from './hero.png'
 
 ## Priority Loading
 
-Use `priority` for above-the-fold images (LCP):
+`priority` is deprecated since Next.js 16. For the LCP image, use `fetchPriority="high"` with `loading="eager"`:
 
 ```tsx
 // Hero image - loads immediately
-<Image src="/hero.png" alt="Hero" fill priority />
+<Image src="/hero.png" alt="Hero" fill sizes="100vw" loading="eager" fetchPriority="high" />
 
-// Below-fold images - lazy loaded by default (no priority needed)
+// Below-fold images - lazy loaded by default
 <Image src="/card.png" alt="Card" width={400} height={300} />
 ```
+
+Use `preload` instead of `loading="eager"` when the image is known to be the LCP element and must start loading from `<head>`. It does not set a priority, so add `fetchPriority="high"` if needed.
 
 ## Common Mistakes
 

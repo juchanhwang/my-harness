@@ -379,11 +379,21 @@ type AppConfig = Readonly<{
     "noImplicitReturns": true,         // 모든 코드 경로에서 반환값 강제
     "noFallthroughCasesInSwitch": true,// switch fall-through 방지
     "isolatedModules": true,           // 번들러 호환 (SWC, esbuild)
+    "module": "esnext",
     "moduleResolution": "bundler",     // Next.js/Vite 표준
+    "types": ["node"],                 // TS 6부터 기본값이 []. 전역 타입(node, vitest/globals 등)을 직접 적는다
     "skipLibCheck": true               // node_modules .d.ts 검사 생략 (빌드 속도)
   }
 }
 ```
+
+**TypeScript 6·7에서 바뀐 것**
+
+- `types` 기본값이 `[]`다. 적지 않으면 `process`·`describe` 같은 전역을 찾지 못한다.
+- TS 7에서 `baseUrl`, `moduleResolution: "node"`, `target: "es5"`가 제거됐다. `paths`는 `baseUrl` 없이 tsconfig 기준 상대 경로(`"@/*": ["./src/*"]`)로 쓴다.
+- TS 7은 컴파일러를 새로 만든 버전이라 `typescript-eslint`처럼 컴파일러 API를 쓰는 도구가 아직 지원하지 않을 수 있다. 올리기 전에 `npm view typescript-eslint peerDependencies`로 확인하고, 지원 범위 밖이면 TS 6을 쓴다.
+
+> 📎 출처: [TypeScript 6.0](https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/) · [TypeScript 7.0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
 
 ***
 

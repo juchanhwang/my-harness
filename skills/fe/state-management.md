@@ -19,7 +19,7 @@
 | 분류                   | 설명                   | 도구                   | 예시                |
 | -------------------- | -------------------- | -------------------- | ----------------- |
 | **서버 상태**            | 서버에서 가져온 데이터         | TanStack Query       | 주문 목록, 사용자 정보     |
-| **클라이언트 전역 상태**      | 앱 전체에서 공유하는 클라이언트 상태 | Zustand              | 인증 토큰, 사이드바 열림 여부 |
+| **클라이언트 전역 상태**      | 앱 전체에서 공유하는 클라이언트 상태 | Zustand              | 테마, 사이드바 열림 여부 |
 | **UI 로컬 상태**         | 컴포넌트 내부 상태           | useState/useReducer  | 폼 입력값, 드롭다운 열림    |
 | **URL 상태**           | URL에 반영되는 상태         | Next.js searchParams | 필터, 페이지네이션, 정렬    |
 | **Server Action 상태** | 폼 제출/mutation의 서버 응답 | useActionState       | 폼 에러, 서버 검증 결과    |
@@ -43,53 +43,73 @@
 ### 기본 패턴
 
 ```tsx
-// stores/auth-store.ts
+// stores/settings-store.ts
 import { create } from 'zustand';
 import { persist, devtools } from 'zustand/middleware';
 
-interface AuthState {
-  user: User | null;
-  token: string | null;
-  login: (user: User, token: string) => void;
-  logout: () => void;
+interface SettingsState {
+  theme: 'light' | 'dark';
+  isSidebarOpen: boolean;
+  setTheme: (theme: 'light' | 'dark') => void;
+  toggleSidebar: () => void;
 }
 
-export const useAuthStore = create<AuthState>()(
+export const useSettingsStore = create<SettingsState>()(
   devtools(
     persist(
       (set) => ({
-        user: null,
-        token: null,
-        login: (user, token) => set({ user, token }),
-        logout: () => set({ user: null, token: null }),
+        theme: 'light',
+        isSidebarOpen: true,
+        setTheme: (theme) => set({ theme }),
+        toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
       }),
-      { name: 'auth-storage' }
+      {
+        name: 'settings-storage',
+        partialize: (state) => ({ theme: state.theme }), // 저장할 필드만 고른다
+      }
     )
   )
 );
 ```
 
+- **`persist`에 토큰·세션·개인정보를 넣지 않는다.** 기본 저장소가 `localStorage`라 XSS 한 번이면 모두 읽힌다. 세션은 서버가 `httpOnly` 쿠키로 관리하고([security.md §6](security.md#6-인증-토큰-저장)), 로그인한 사용자 정보는 서버 상태이므로 TanStack Query로 다룬다.
+- **SSR(Next.js)에서는 `skipHydration: true`를 켜고** 마운트 뒤 `useEffect`에서 `useSettingsStore.persist.rehydrate()`를 부른다. 그러지 않으면 저장된 값과 서버 HTML이 달라 hydration 에러가 난다.
+
+> 📎 출처: [Zustand · persist](https://zustand.docs.pmnd.rs/reference/middlewares/persist) · [OWASP · HTML5 Security (Local Storage)](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)
+
 ### Selector 패턴 — 불필요한 리렌더링 방지
 
 ```tsx
 // ❌ 전체 store 구독 — store의 어떤 값이 변해도 리렌더링
-const { user } = useAuthStore();
+const { theme } = useSettingsStore();
 
 // ✅ selector로 필요한 값만 구독
-const user = useAuthStore((state) => state.user);
-const isLoggedIn = useAuthStore((state) => state.user !== null);
+const theme = useSettingsStore((state) => state.theme);
+const isDark = useSettingsStore((state) => state.theme === 'dark');
+
+// ❌ selector가 매번 새 객체를 반환 — Zustand 5에서는 무한 렌더링으로 죽는다
+const { theme, setTheme } = useSettingsStore((state) => ({ theme: state.theme, setTheme: state.setTheme }));
+
+// ✅ 여러 값을 묶어 받을 때는 useShallow
+import { useShallow } from 'zustand/react/shallow';
+const { theme, setTheme } = useSettingsStore(
+  useShallow((state) => ({ theme: state.theme, setTheme: state.setTheme })),
+);
 ```
 
 ### Slice 패턴 — 큰 store 분리
 
 ```tsx
 // stores/slices/ui-slice.ts
+import type { StateCreator } from 'zustand';
+
 interface UISlice {
   sidebarOpen: boolean;
   toggleSidebar: () => void;
 }
 
-const createUISlice = (set: SetState): UISlice => ({
+// 첫 타입 인자는 합친 store 전체, 마지막은 이 slice
+export const createUISlice: StateCreator<UISlice & NotificationSlice, [], [], UISlice> = (set) => ({
   sidebarOpen: true,
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 });
@@ -101,7 +121,9 @@ interface NotificationSlice {
   clearNotifications: () => void;
 }
 
-const createNotificationSlice = (set: SetState): NotificationSlice => ({
+export const createNotificationSlice: StateCreator<
+  UISlice & NotificationSlice, [], [], NotificationSlice
+> = (set) => ({
   notifications: [],
   addNotification: (n) =>
     set((state) => ({ notifications: [...state.notifications, n] })),
@@ -201,16 +223,24 @@ URL 상태를 `useState`로 관리하면 새로고침/공유 시 상태가 사�
 
 타입 안전한 URL state 훅. 기본값·파서·직렬화를 선언적으로 제공하고 Next.js App Router와 자연스럽게 결합한다.
 
+**v2부터 `NuqsAdapter`가 필수다.** 없으면 훅이 에러를 던진다. 어댑터 경로는 프레임워크마다 다르다([Adapters](https://nuqs.dev/docs/adapters)).
+
 ```tsx
-import { useQueryState } from 'nuqs';
+// app/layout.tsx
+import { NuqsAdapter } from 'nuqs/adapters/next/app';
+
+<body>
+  <NuqsAdapter>{children}</NuqsAdapter>
+</body>
+```
+
+```tsx
+import { parseAsInteger, useQueryState } from 'nuqs';
 
 function ProductList() {
   const [category, setCategory] = useQueryState('category');
   const [sort, setSort] = useQueryState('sort', { defaultValue: 'newest' });
-  const [page, setPage] = useQueryState('page', {
-    parse: Number,
-    defaultValue: 1,
-  });
+  const [page, setPage] = useQueryState('page', parseAsInteger.withDefault(1));
   // URL: /products?category=shoes&sort=newest&page=2
 }
 ```
@@ -363,6 +393,7 @@ Server Actions는 폼 제출, 간단한 mutation에 적합. `useActionState`로 
 'use server';
 
 import { z } from 'zod';
+import { auth } from '@/lib/auth';
 import type { ActionResult } from '@/lib/action-result'; // 정의: forms.md §5.1
 
 const schema = z.object({
@@ -374,6 +405,15 @@ export async function createBrand(
   _prev: ActionResult<void> | null,
   formData: FormData,
 ): Promise<ActionResult<void>> {
+  // Server Action은 직접 POST로도 호출된다. 폼을 숨겨도 여기서 다시 확인한다 (forms.md §5.3)
+  const session = await auth();
+  if (!session?.user) {
+    return { success: false, errors: { _form: ['로그인이 필요합니다'] } };
+  }
+  if (session.user.role !== 'admin') {
+    return { success: false, errors: { _form: ['권한이 없습니다'] } };
+  }
+
   const raw = {
     name: String(formData.get('name') ?? ''),
     domain: String(formData.get('domain') ?? ''),
@@ -403,6 +443,7 @@ export function CreateBrandForm() {
 
   return (
     <form action={action}>
+      {failed?.errors._form && <p role="alert" className="text-red-500">{failed.errors._form[0]}</p>}
       <input name="name" defaultValue={failed?.values?.name} />
       {failed?.errors.name && <p className="text-red-500">{failed.errors.name[0]}</p>}
       <input name="domain" defaultValue={failed?.values?.domain} />
@@ -414,6 +455,8 @@ export function CreateBrandForm() {
   );
 }
 ```
+
+> 📎 출처: [Next.js 데이터 보안 가이드 · Authentication and authorization](https://nextjs.org/docs/app/guides/data-security#authentication-and-authorization)
 
 **선택 기준:**
 

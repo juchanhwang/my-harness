@@ -2,6 +2,15 @@
 
 > 핵심 메시지: **"CI가 통과하면 자신 있게 배포할 수 있어야 한다."**
 
+## 목차
+
+- [1. CI 파이프라인 구성](#1-ci-파이프라인-구성) — 실행 순서
+- [2. Pre-commit / Pre-push](#2-pre-commit--pre-push)
+- [3. 배포 전략](#3-배포-전략)
+- [4. 환경별 설정](#4-환경별-설정)
+- [5. Turborepo 모노레포 CI](#5-turborepo-모노레포-ci) — 필터링·병렬 실행, Remote Cache
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. CI 파이프라인 구성
@@ -24,19 +33,21 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@<최신 메이저>
         with:
           fetch-depth: 2  # turbo --filter=...[HEAD^1] 비교용
 
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@<최신 메이저>
+      - uses: actions/setup-node@<최신 메이저>
         with:
-          node-version: 20
+          node-version: 'lts/*'  # 저장소에 .nvmrc가 있으면 node-version-file: .nvmrc
           cache: 'pnpm'
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run lint typecheck test build
 ```
+
+`<최신 메이저>`는 `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name`으로 확인한 값으로 바꾼다. 옛 메이저는 지원이 끝난 Node.js로 실행돼 러너에서 막힐 수 있다.
 
 ### 실행 순서 (빠른 것 먼저)
 
@@ -50,8 +61,11 @@ jobs:
 ## 2. Pre-commit / Pre-push
 
 ```bash
-# Husky + lint-staged (커밋 시 변경 파일만 린트)
-npx husky add .husky/pre-commit "npx lint-staged"
+# Husky + lint-staged (커밋 시 변경 파일만 린트). `husky add`는 이제 오류로 끝난다
+pnpm add -D husky lint-staged
+pnpm exec husky init                        # .husky/pre-commit 생성, prepare 스크립트 추가
+echo "pnpm exec lint-staged" > .husky/pre-commit
+echo "pnpm run pre-push" > .husky/pre-push
 ```
 
 ```js

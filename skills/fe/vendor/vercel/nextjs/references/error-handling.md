@@ -15,21 +15,23 @@ Catches errors in a route segment and its children:
 
 export default function Error({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   return (
     <div>
       <h2>Something went wrong!</h2>
-      <button onClick={() => reset()}>Try again</button>
+      <button onClick={() => retry()}>Try again</button>
     </div>
   )
 }
 ```
 
 **Important:** `error.tsx` must be a Client Component.
+
+`retry()` (stable since Next.js 16.3) re-fetches and re-renders the segment. `reset()` only clears the error state without re-fetching, so a failed Server Component fails again. On older versions, call `router.refresh()` and `reset()` together inside `startTransition`.
 
 ### `global-error.tsx`
 
@@ -40,16 +42,16 @@ Catches errors in root layout:
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   return (
     <html>
       <body>
         <h2>Something went wrong!</h2>
-        <button onClick={() => reset()}>Try again</button>
+        <button onClick={() => retry()}>Try again</button>
       </body>
     </html>
   )
@@ -143,7 +145,7 @@ permanentRedirect('/new-url')
 
 ## Auth Errors
 
-Trigger auth-related error pages:
+Trigger auth-related error pages. These APIs are experimental and require `experimental: { authInterrupts: true }` in `next.config.ts`:
 
 ```tsx
 import { forbidden, unauthorized } from 'next/navigation'

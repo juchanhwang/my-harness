@@ -75,7 +75,7 @@ export function Toggle({ children }: { children: React.ReactNode }) {
   const [on, setOn] = React.useState(false);
   const toggle = React.useCallback(() => setOn((o) => !o), []);
   const value = React.useMemo(() => ({ on, toggle }), [on, toggle]);
-  return <ToggleContext.Provider value={value}>{children}</ToggleContext.Provider>;
+  return <ToggleContext value={value}>{children}</ToggleContext>; // React 18은 <ToggleContext.Provider>
 }
 
 Toggle.On = function ToggleOn({ children }: { children: React.ReactNode }) {
@@ -127,17 +127,25 @@ function Button({ asChild = false, ...props }: React.ComponentProps<'button'> & 
 Radix 공식이 명시하는 두 가지 요구사항:
 
 > "Your component must spread all props onto the underlying DOM node."
-> "Components must forward refs using `React.forwardRef`, since Radix occasionally needs to attach refs."
-> — Radix Composition Guide
+> — [Radix Composition Guide](https://www.radix-ui.com/primitives/docs/guides/composition)
+
+두 번째는 ref를 DOM 노드까지 전달하는 것이다. **React 19부터 `ref`는 일반 prop**이라 props를 펼치면 함께 전달되고 `forwardRef`가 필요 없다([forwardRef](https://react.dev/reference/react/forwardRef)).
 
 ```tsx
-// ✅ asChild 대상으로 쓸 수 있는 컴포넌트
-const MyButton = React.forwardRef<HTMLButtonElement, React.ComponentProps<'button'>>(
+// ✅ asChild 대상으로 쓸 수 있는 컴포넌트 (React 19)
+function MyButton(props: React.ComponentProps<'button'>) {
+  return <button {...props} />; // ref 포함
+}
+
+// React 18을 지원해야 할 때만 forwardRef
+const LegacyButton = React.forwardRef<HTMLButtonElement, React.ComponentPropsWithoutRef<'button'>>(
   (props, ref) => <button {...props} ref={ref} />,
 );
 ```
 
 위반하면 ARIA 속성이 유실되고(props spread 누락) 포커스·사이즈 측정이 깨진다(ref 누락).
+
+> **shadcn/ui가 Base UI 기반이면 `asChild`가 없다.** 새로 만든 shadcn 프로젝트의 기본이 Base UI로 바뀌었고, 같은 일을 `render` prop으로 한다: `<Button render={<Link href="/login" />}>로그인</Button>`. `components/ui/`의 import(`radix-ui` 또는 `@base-ui/react`)를 보고 맞는 쪽을 쓴다. ([shadcn Changelog](https://ui.shadcn.com/docs/changelog))
 
 ### 3.3 Slot 내부 동작 — 알아두면 유용한 것들
 
@@ -156,7 +164,7 @@ Radix `Slot`이 자식에 props를 merge할 때:
 
 **한 컴포넌트에 `asChild`와 `as`를 동시에 올리는 것은 금지한다** — prop 충돌과 타입 폭발이 발생한다.
 
-> **한계**: `forwardRef`는 제네릭을 보존하지 못해 polymorphic과 결합 시 **외부 함수 타입 수동 선언 + 타입 어셔션** 이 필요하다. 이는 실질적으로 타입 workaround이므로, 대부분의 컴포넌트에서는 `asChild`가 더 안전한 선택이다.
+> **한계(React 18)**: `forwardRef`는 제네릭을 보존하지 못해 polymorphic과 결합 시 **외부 함수 타입 수동 선언 + 타입 어셔션** 이 필요하다. 이는 실질적으로 타입 workaround이므로, 대부분의 컴포넌트에서는 `asChild`가 더 안전한 선택이다.
 
 ***
 
@@ -325,7 +333,7 @@ Destructuring default 문법이 React 공식 표준이다 ([react.dev](https://r
 function Avatar({ person, size = 100 }: Props) { /* ... */ }
 ```
 
-**`defaultProps`는 함수 컴포넌트에서 deprecated.** 근거: [React RFC #107](https://github.com/reactjs/rfcs/pull/107) — "function components really isn't much need for this pattern since you can just use JS default arguments." 경고 활성화: [PR #25699](https://github.com/facebook/react/pull/25699). 단, class 컴포넌트의 `static defaultProps`는 아직 유효하다.
+**React 19는 함수 컴포넌트의 `defaultProps`를 제거했다. 적어 두어도 경고 없이 무시되어** 기본값이 `undefined`가 된다([React 19 업그레이드 가이드](https://react.dev/blog/2024/04/25/react-19-upgrade-guide)). class 컴포넌트의 `static defaultProps`는 아직 유효하다.
 
 주의: destructuring default는 `undefined`와 missing prop에만 적용되고 **`null` 에는 적용되지 않는다**.
 

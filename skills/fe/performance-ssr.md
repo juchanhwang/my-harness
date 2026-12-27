@@ -11,6 +11,14 @@
 - **Image/Font 최적화** (`next/image`, `next/font`) → [next-assets.md](next-assets.md)
 - **Cache Components** (`'use cache'`, `cacheLife`, PPR) → [`vendor/vercel/next-cache-components/index.md`](vendor/vercel/next-cache-components/index.md)
 
+## 목차
+
+- [1. `'use client'`는 경계 — 번들 파급 효과](#1-use-client는-경계--번들-파급-효과) — Provider/Wrapper를 깊게 두기
+- [2. Caching — vendor 문서로 위임](#2-caching--vendor-문서로-위임)
+- [3. Streaming + Suspense](#3-streaming--suspense) — dynamic을 아래로 내리기, `loading.tsx` vs `<Suspense>`, Web Vitals, HTTP 계약
+- [4. Image / Font 최적화 — 별도 문서](#4-image--font-최적화--별도-문서)
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. `'use client'`는 경계 — 번들 파급 효과
@@ -35,7 +43,7 @@
 | **FCP 개선** — 정적 렌더 가능 영역이 넓어짐 |
 | **Streaming 활용도 증가** — §3의 static shell이 커짐 |
 
-> 📎 RSC 기본 사용법 (async 컴포넌트, data fetching 예시), `'use client'` 안에 async 금지 / non-serializable props (Date/Map/Function) 금지 등 **경계 위반 detection**은 [`rsc-boundaries.md`](vendor/vercel/nextjs/references/rsc-boundaries.md) 참조. 이 문서에서는 성능 관점만 다룬다.
+> 📎 RSC 기본 사용법 (async 컴포넌트, data fetching 예시), `'use client'` 안에 async 금지 / non-serializable props(일반 함수·클래스 인스턴스) 금지 등 **경계 위반 detection**은 [`rsc-boundaries.md`](vendor/vercel/nextjs/references/rsc-boundaries.md) 참조. 이 문서에서는 성능 관점만 다룬다. `Date`·`Map`·`Set`·`Promise`는 React 19에서 전달할 수 있다 ([직렬화 가능한 타입](https://react.dev/reference/rsc/use-client#serializable-types)).
 
 ***
 
@@ -45,11 +53,11 @@ Next.js 16의 Cache Components (`'use cache'`, `cacheLife`, `cacheTag`, PPR, `up
 
 **이 문서에서 기억해야 할 SSR 관점 핵심 3가지만 정리한다:**
 
-1. **옵트인이다** — `next.config.ts`에 `cacheComponents: true`가 없으면 아무 동작도 하지 않는다. 켜는 순간 "명시적으로 캐시된 것 외에는 prerender에서 제외"라는 PPR 모델로 전환된다. Next.js 16에서 `experimental.ppr`은 제거되고 `cacheComponents`로 통합되었다.
+1. **`next.config.ts`의 `cacheComponents: true`로 켠다** — 없으면 아무 동작도 하지 않는다. `create-next-app`은 App Router에서 기본으로 켜 주지만, 기존 앱은 직접 켜야 한다. `partialPrefetching: true`도 함께 명시한다(생략하면 경고, [cacheComponents](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents)). 켜는 순간 "명시적으로 캐시된 것 외에는 prerender에서 제외"라는 PPR 모델로 전환된다. Next.js 16에서 `experimental.ppr`은 제거되고 `cacheComponents`로 통합되었다.
 2. **Request-time API는 cache scope 밖에서 읽는다** — `'use cache'` 안에서 `cookies()`/`headers()`/`searchParams`를 직접 호출할 수 없다. 바깥에서 읽어 **인자로 넘겨** cache key에 자동 포함시킨다. `'use cache: private'`는 컴플라이언스 예외 상황에서만 사용.
-3. **무효화는 두 종류** — `updateTag`는 Server Actions 전용으로 **같은 요청 안에서 즉시 만료** (read-your-own-writes), `revalidateTag`는 **stale-while-revalidate** (백그라운드 갱신). 용도가 다르다.
+3. **무효화는 두 종류** — `updateTag`는 Server Actions 전용으로 **같은 요청 안에서 즉시 만료** (read-your-own-writes), `revalidateTag(tag, 'max')`는 **stale-while-revalidate** (백그라운드 갱신). 용도가 다르다. 두 번째 인자 없는 `revalidateTag(tag)`는 deprecated이고 `{ expire: 0 }`처럼 즉시 만료로 동작한다([revalidateTag](https://nextjs.org/docs/app/api-reference/functions/revalidateTag)).
 
-> 📎 상세 가이드 (`'use cache'` 3가지 위치, `cacheLife` 6 프리셋, `cacheTag` 키 생성 규칙, `unstable_cache` 마이그레이션 등)는 [`vendor/vercel/next-cache-components/index.md`](vendor/vercel/next-cache-components/index.md) 참조. 이 파일에서 재작성하면 outdated 리스크만 생긴다.
+> 📎 상세 가이드 (`'use cache'` 3가지 위치, `cacheLife` 프리셋, `cacheTag` 키 생성 규칙, `unstable_cache` 마이그레이션 등)는 [`vendor/vercel/next-cache-components/index.md`](vendor/vercel/next-cache-components/index.md) 참조. 이 파일에서 재작성하면 outdated 리스크만 생긴다.
 
 ***
 

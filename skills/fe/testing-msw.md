@@ -1,13 +1,13 @@
-# MSW v2 패턴
+# MSW 패턴
 
-MSW (Mock Service Worker) v2를 활용한 네트워크 모킹 패턴.
+MSW (Mock Service Worker)를 활용한 네트워크 모킹 패턴. 예시는 MSW 3 문법이다.
 
 ***
 
 ## 목차
 
-1. [MSW v2 설정](#msw-v2-설정) — setupServer, 전역 lifecycle은 vitest-setup SSOT
-2. [핸들러 작성](#핸들러-작성) — http/HttpResponse v2 문법
+1. [MSW 설정](#msw-설정) — setupServer, 전역 lifecycle은 vitest-setup SSOT
+2. [핸들러 작성](#핸들러-작성) — http/HttpResponse 문법, v2 → v3 변경
 3. [핸들러 Co-location](#핸들러-co-location) — feature별 handlers, 디렉토리 구조
 4. [Vitest 통합](#vitest-통합)
 5. [에러/지연 시나리오](#에러지연-시나리오)
@@ -17,7 +17,7 @@ MSW (Mock Service Worker) v2를 활용한 네트워크 모킹 패턴.
 
 ***
 
-## MSW v2 설정
+## MSW 설정
 
 설치:
 
@@ -39,17 +39,17 @@ Vitest 글로벌 설정:
 
 `beforeAll/afterEach/afterAll`로 `server.listen/resetHandlers/close`를 등록하는 전역 lifecycle은 `testing-vitest-setup.md` §vitest.setup.ts 참조.
 
-> **`onUnhandledRequest: 'error'`**: 핸들러가 없는 요청이 발생하면 에러를 던진다. 누락된 모킹을 즉시 발견할 수 있다.
+> **`onUnhandledFrame: 'error'`**: 핸들러가 없는 요청이 발생하면 에러를 던진다. 누락된 모킹을 즉시 발견할 수 있다.
+>
+> ⚠️ v2의 `onUnhandledRequest`는 v3에서 이름이 바뀌었다. **옛 이름은 JavaScript에서 오류 없이 무시되고** 기본값(`warn`)으로 동작해, 모킹을 빠뜨린 요청이 실제 네트워크로 나간다.
 
 ***
 
 ## 핸들러 작성
 
-MSW v2 문법 (v1과 다름에 주의):
-
 ```tsx
 // src/mocks/handlers.ts
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 
 export const handlers = [
   // GET 요청
@@ -86,19 +86,18 @@ export const handlers = [
 ];
 ```
 
-v1 → v2 마이그레이션 주의:
+v2 → v3 변경:
 
-```tsx
-// ❌ v1 (더 이상 사용하지 않음)
-rest.get('/api/users', (req, res, ctx) => {
-  return res(ctx.json(users));
-});
+| 항목 | v2 | v3 |
+|---|---|---|
+| `http`, `HttpResponse` | `'msw'` | `'msw/http'` |
+| `delay` | `'msw'` | `'msw/utils/delay'` |
+| `passthrough`, `bypass` | `'msw'` | `'msw/utils/passthrough'`, `'msw/utils/bypass'` |
+| `graphql` | `graphql.query(...)` | `'msw/graphql'`의 `graphql.link(url).query(...)`만 가능 |
+| 미처리 요청 | `onUnhandledRequest` | `onUnhandledFrame` |
+| `worker.stop()` | 동기 | Promise를 반환하므로 `await`한다 |
 
-// ✅ v2 (현재 방식)
-http.get('/api/users', () => {
-  return HttpResponse.json(users);
-});
-```
+`setupServer`(`msw/node`)·`setupWorker`(`msw/browser`) 경로는 그대로다. 이미 시작한 서버에 `listen()`을 다시 부르면 에러가 난다. — [MSW 2.x → 3.x](https://mswjs.io/docs/migrations/2.x-to-3.x)
 
 ***
 
@@ -110,7 +109,7 @@ http.get('/api/users', () => {
 
 ```tsx
 // src/features/users/api/handlers.ts
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { createUser, createUsers } from '@/test/factories';
 
 export const userHandlers = [
@@ -169,7 +168,7 @@ describe('UserList', () => {
 ### 서버 에러 시뮬레이션
 
 ```tsx
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { server } from '@/mocks/server';
 
 it('서버 에러 시 에러 메시지가 표시된다', async () => {
@@ -208,7 +207,7 @@ it('네트워크 에러 시 재시도 버튼이 표시된다', async () => {
 ### 로딩 지연 시뮬레이션
 
 ```tsx
-import { delay } from 'msw';
+import { delay } from 'msw/utils/delay';
 
 it('로딩 중 스켈레톤이 표시된다', async () => {
   server.use(

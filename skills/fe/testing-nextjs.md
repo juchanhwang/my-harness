@@ -24,7 +24,7 @@ Next.js App Router 환경 특화 테스트 전략과 패턴.
 2. [next/navigation 모킹](#nextnavigation-모킹) — 글로벌 setup은 vitest-setup SSOT, 개별 오버라이드 패턴
 3. [Server Component 테스트](#server-component-테스트)
 4. [Server Actions 테스트](#server-actions-테스트)
-5. [Middleware 테스트](#middleware-테스트)
+5. [Proxy 테스트](#proxy-테스트)
 6. [next/image, next/link 처리](#nextimage-nextlink-처리)
 7. [Route Handler 테스트](#route-handler-테스트)
 8. [Playwright E2E 패턴](#playwright-e2e-패턴)
@@ -113,8 +113,8 @@ Server Component는 서버에서 async로 실행되며, React의 클라이언트
 
 ```tsx
 // ❌ BAD: Server Component를 RTL로 테스트 시도
-// async component를 render()에 전달하면 에러 발생
-render(await ServerPage({ params: { id: '1' } })); // 동작하지 않음
+// 최상위 컴포넌트는 await로 풀 수 있어도, 중첩된 async 자식은 렌더되지 않는다
+render(await ServerPage({ params: Promise.resolve({ id: '1' }) })); // params는 Next.js 15부터 Promise
 
 // ✅ GOOD: Playwright E2E로 테스트
 test('상품 상세 페이지에 상품 정보가 표시된다', async ({ page }) => {
@@ -202,9 +202,9 @@ describe('createPost', () => {
 
 ***
 
-## Middleware 테스트
+## Proxy 테스트
 
-> 📎 Next.js 16에서 파일·export 이름이 `middleware` → `proxy`로 바뀌었다 — [Next.js 16 업그레이드](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/02-guides/upgrading/version-16.mdx)
+> 📎 Next.js 16에서 파일·export 이름이 `middleware` → `proxy`로 바뀌었다 — [Next.js 16 업그레이드](https://nextjs.org/docs/app/guides/upgrading/version-16)
 
 ```tsx
 // proxy.ts
@@ -267,9 +267,9 @@ describe('proxy', () => {
 
 ## next/image, next/link 처리
 
-### next/image 모킹
+### next/image — 모킹 불필요
 
-`vi.mock('next/image')` 전역 setup은 `testing-vitest-setup.md` §vitest.setup.ts 참조.
+Next.js 16의 `next/image`는 jsdom에서 `<img>`로 렌더된다. 모킹하지 말고 `getByRole('img', { name })`로 조회한다.
 
 ### next/link — 별도 테스트 불필요
 

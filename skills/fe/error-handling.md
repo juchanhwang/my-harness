@@ -11,6 +11,13 @@
 | Server Actions 에러 반환 패턴 | [security.md](security.md) §2 |
 | 폼 검증 에러 (Zod + RHF) | [forms.md](forms.md) |
 
+## 목차
+
+- [1. 에러 타입 체계](#1-에러-타입-체계)
+- [2. 사용자 피드백 — Toast vs 인라인 vs 배너](#2-사용자-피드백--toast-vs-인라인-vs-배너) — 낙관적 업데이트 롤백
+- [3. 에러 모니터링](#3-에러-모니터링)
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. 에러 타입 체계
@@ -84,13 +91,7 @@ const mutation = useMutation({
 ## 3. 에러 모니터링
 
 ```tsx
-// Sentry 통합 (권장)
-Sentry.init({
-  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  tracesSampleRate: 0.1,     // 프로덕션: 10% 샘플링
-  replaysSessionSampleRate: 0.01,
-});
-
+// Sentry 초기화는 monitoring.md §1.1을 따른다
 // 커스텀 에러 리포팅
 function reportError(error: Error, context?: Record<string, unknown>) {
   Sentry.captureException(error, { extra: context });
@@ -98,7 +99,7 @@ function reportError(error: Error, context?: Record<string, unknown>) {
 }
 ```
 
-상세 설정과 Core Web Vitals 모니터링은 [monitoring.md](monitoring.md) 참조.
+초기화 설정과 Core Web Vitals 모니터링은 [monitoring.md](monitoring.md) 참조.
 
 ***
 

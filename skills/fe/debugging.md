@@ -56,7 +56,7 @@
 
 **순수 함수로 분리한다** — 할인 계산·날짜 비교·`localStorage` 접근을 컴포넌트/Effect에서 꺼내 util로 만들면 UI 없이 테스트할 수 있다. 수정 후 같은 버그가 재발하는 것을 막는 가장 싼 방법이다.
 
-**데드코드를 지운다** — 미사용 export는 `knip`, 미사용 CSS는 `stylelint-no-unused-selectors`. **종료된 A/B 실험 분기는 채택안만 남기고 삭제** — 남겨두면 디버깅 중 죽은 분기를 따라간다.
+**데드코드를 지운다** — 미사용 export·파일·의존성은 `knip`. **종료된 A/B 실험 분기는 채택안만 남기고 삭제** — 남겨두면 디버깅 중 죽은 분기를 따라간다.
 
 ***
 
@@ -83,7 +83,7 @@
 | `x.some is not a function` | `useQuery<Res, Err, T[]>` 제네릭으로 **배열 단언**, 실제는 객체. `\|\| []` 폴백이 가림 | `select`로 실제 변환. 폴백 제거하고 재현 |
 | 드래그·애니메이션이 모바일 프로덕션에서만 버벅임 | 터치마다 `setState` → CSS-in-JS 스타일 재생성 → **스타일 재계산 병목** | 드래그 중 `ref.current.style.transform` 직접 조작, 스냅 시만 `setState`. 실기기로 측정 |
 | 서버로 보낸 ID 끝자리가 바뀜 | `Number()` 변환 — `MAX_SAFE_INTEGER` 초과 정밀도 손실 | query param·서버 ID는 **string 유지**, 연산 필요 시 `BigInt` |
-| 두 UI 라이브러리 컴포넌트가 서로 간섭(ESC·포커스) | 공통 내부 패키지의 **중복 버전** → 레이어 스택이 둘 | `pnpm list <pkg>` 확인 → `overrides`/`resolutions`로 단일화 |
+| 두 UI 라이브러리 컴포넌트가 서로 간섭(ESC·포커스) | 공통 내부 패키지의 **중복 버전** → 레이어 스택이 둘 | `pnpm list <pkg>` 확인 → `overrides`로 단일화 (pnpm은 `pnpm-workspace.yaml`의 `overrides`, npm은 `package.json`의 `overrides`) |
 
 **격리 휴리스틱**
 - "정상인 페이지와 정확히 뭐가 다른가?" — 조건을 하나씩 껐다 켠다

@@ -263,8 +263,10 @@ export async function generateImageMetadata({ params }) {
 }
 
 export default async function Image({ params, id }) {
-  const images = await getPostImages(params.slug)
-  const image = images[id]
+  // Next.js 16+: both are Promises here
+  const { slug } = await params
+  const images = await getPostImages(slug)
+  const image = images[Number(await id)]
   return new ImageResponse(/* ... */)
 }
 ```
@@ -285,9 +287,9 @@ export async function generateSitemaps() {
 export default async function sitemap({
   id,
 }: {
-  id: number
+  id: Promise<string> // Next.js 16+
 }): Promise<MetadataRoute.Sitemap> {
-  const start = id * 50000
+  const start = Number(await id) * 50000
   const end = start + 50000
   const products = await getProducts(start, end)
 

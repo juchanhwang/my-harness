@@ -371,19 +371,17 @@ describe('SearchInput', () => {
 > **콜백을 수동으로 트리거해야 하는 테스트**에 한정해 그 stub을 오버라이드하는 예다.
 >
 > 오버라이드한 mock이 다음 테스트에 누설되지 않도록, `vitest.config.ts`에
-> `test.unstubGlobals: true`를 켜두거나 `afterEach(() => vi.unstubAllGlobals())`를 두는 걸
+> `test.unstubGlobals: true`(각 테스트 전에 원복)를 켜두거나 `afterEach(() => vi.unstubAllGlobals())`를 두는 걸
 > 잊지 말 것. 동일 원칙이 `matchMedia`, `ResizeObserver`에도 적용된다.
 
 ```tsx
 describe('InfiniteScrollList', () => {
-  const mockIntersectionObserver = vi.fn();
+  // `new`로 호출되므로 화살표 함수·mockReturnValue가 아니라 function으로 만든다 (Vitest 4+)
+  const mockIntersectionObserver = vi.fn(function () {
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+  });
 
   beforeEach(() => {
-    mockIntersectionObserver.mockReturnValue({
-      observe: vi.fn(),
-      unobserve: vi.fn(),
-      disconnect: vi.fn(),
-    });
     vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
   });
 

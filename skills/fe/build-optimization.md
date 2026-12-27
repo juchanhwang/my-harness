@@ -8,8 +8,8 @@
 
 1. [코드 스플리팅](#1-코드-스플리팅) — Route-level 자동 분할, dynamic import, `next/dynamic`, Suspense 경계
 2. [Tree Shaking — ESM이 전제 조건](#2-tree-shaking--esm이-전제-조건) — `sideEffects`, `optimizePackageImports`
-3. [번들 분석 — Turbopack 시대](#3-번들-분석--turbopack-시대) — `next experimental-analyze` · `@next/bundle-analyzer` · Vite `rollup-plugin-visualizer`
-4. [번들 크기 기준 (실무 가이드)](#4-번들-크기-기준-실무-가이드) — First Load JS 예산
+3. [번들 분석 — Turbopack 시대](#3-번들-분석--turbopack-시대) — `next analyze` · `@next/bundle-analyzer` · Vite `rollup-plugin-visualizer`
+4. [번들 크기 기준 (실무 가이드)](#4-번들-크기-기준-실무-가이드) — 첫 로드 JS 예산
 5. [서드파티 라이브러리 관리](#5-서드파티-라이브러리-관리) — 도입·교체·제거 판단
 6. [안티패턴](#-안티패턴)
 
@@ -247,16 +247,20 @@ module.exports = {
 
 Next.js 16부터 **Turbopack이 기본 번들러**다. 분석 도구는 빌드 도구에 따라 다르다.
 
-### 3.1 Turbopack 빌드 (기본) — `next experimental-analyze`
+### 3.1 Turbopack 빌드 (기본) — `next analyze`
 
-Next.js 16.1+에서 사용 가능한 experimental 도구다.
+옛 이름은 `next experimental-analyze`다.
 
 ```bash
 # 인터랙티브 분석
-npx next experimental-analyze
+npx next analyze
 
 # 디스크에 저장 (.next/diagnostics/analyze)
-npx next experimental-analyze --output
+npx next analyze --output
+
+# 스크립트·AI가 읽을 JSON Lines로 내보내기
+npx next analyze --output --snapshot before
+npx next analyze export --snapshot before > bundle-graph.jsonl
 ```
 
 > "The Next.js Bundle Analyzer is **integrated with Turbopack's module graph**. You can inspect server and client modules with precise import tracing."
@@ -279,9 +283,9 @@ module.exports = withBundleAnalyzer(nextConfig);
 ANALYZE=true next build --webpack
 ```
 
-### 3.3 Vite 프로젝트 — `rollup-plugin-visualizer` + `manualChunks`
+### 3.3 Vite 프로젝트 — `rollup-plugin-visualizer` + `codeSplitting`
 
-Vite는 production 빌드를 Rollup으로 수행하므로 분석·분할 도구도 Rollup 생태계를 쓴다.
+Vite 8부터 production 빌드를 **Rolldown**으로 수행한다. `build.rollupOptions`는 deprecated 별칭이고 `build.rolldownOptions`를 쓴다. `manualChunks`는 객체 형식이 제거되고 함수 형식이 deprecated라 `codeSplitting`으로 나눈다.
 
 ```ts
 // vite.config.ts
@@ -291,11 +295,12 @@ import { visualizer } from 'rollup-plugin-visualizer';
 export default defineConfig({
   build: {
     sourcemap: false, // 기본값. true면 .map이 dist에 생성됨 — 배포 산출물에 포함하지 않는다
-    rollupOptions: {
+    rolldownOptions: {
       plugins: [visualizer({ open: true, filename: 'dist/stats.html', template: 'treemap' })],
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) return 'vendor'; // 변경 빈도 낮은 외부 라이브러리를 분리 → 캐시 효율
+        codeSplitting: {
+          // 변경 빈도 낮은 외부 라이브러리를 분리 → 캐시 효율
+          groups: [{ name: 'vendor', test: /node_modules/ }],
         },
       },
     },
@@ -303,7 +308,7 @@ export default defineConfig({
 });
 ```
 
-> `vendor` 하나로 묶는 것은 출발점이다. 분석 결과 특정 라이브러리가 vendor를 비대하게 만들면 그 패키지만 별도 청크로 분리한다. [Vite · build.rollupOptions](https://vite.dev/config/build-options.html#build-rollupoptions) · [Rollup · output.manualChunks](https://rollupjs.org/configuration-options/#output-manualchunks)
+> `vendor` 하나로 묶는 것은 출발점이다. 분석 결과 특정 라이브러리가 vendor를 비대하게 만들면 그 패키지만 별도 청크로 분리한다. [Vite 8 이행 가이드](https://vite.dev/guide/migration) · [Rolldown · Manual Code Splitting](https://rolldown.rs/in-depth/manual-code-splitting)
 
 ### 3.4 Turbopack 설정 — `next.config.ts`
 
@@ -318,29 +323,27 @@ turbopack: {
 
 **커스텀 `webpack()` 설정이 남아 있으면 `next build`는 기본적으로 실패한다**(무시되지 않는다). `turbopack` 옵션으로 이관하거나, `next build --webpack`으로 webpack을 유지하거나, `next build --turbopack`으로 webpack 설정을 무시한다.
 
-> 📎 출처: [Next.js 16 업그레이드 · Turbopack by default](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/02-guides/upgrading/version-16.mdx) · [`turbopack` config](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/03-api-reference/05-config/01-next-config-js/turbopack.mdx)
+> 📎 출처: [Next.js 16 업그레이드 · Turbopack by default](https://nextjs.org/docs/app/guides/upgrading/version-16) · [`turbopack` config](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack)
 
 ***
 
 ## 4. 번들 크기 기준 (실무 가이드)
 
-| 페이지 유형 | First Load JS 목표 | 이유 |
+**Next.js 16부터 `next build`는 `size`·`First Load JS`를 출력하지 않는다**(RSC 구조에서 부정확해 제거, [업그레이드 가이드](https://nextjs.org/docs/app/guides/upgrading/version-16)). 아래 값은 프로덕션 빌드를 띄우고 Lighthouse나 DevTools Network에서 잰 **첫 로드 JS 전송량**으로 비교한다.
+
+| 페이지 유형 | 첫 로드 JS 목표 | 이유 |
 |---|---|---|
 | 랜딩 페이지 | < 100KB | 첫 인상, Core Web Vitals |
 | 일반 콘텐츠 페이지 | < 200KB | LCP 2.5초 내 |
 | 대시보드 / 어드민 | < 300KB | 복잡한 UI 허용 |
 
-→ 측정 도구는 [3.1](#31-turbopack-빌드-기본--next-experimental-analyze) 참조. 측정 없이 "괜찮을 것 같다"로 넘기지 않는다.
+→ 무엇이 큰지는 [3.1](#31-turbopack-빌드-기본--next-analyze)로 찾는다. 측정 없이 "괜찮을 것 같다"로 넘기지 않는다.
 
 ***
 
 ## 5. 서드파티 라이브러리 관리
 
-```bash
-# 패키지 도입 전 크기 확인
-npx bundlephobia <package-name>
-# 또는 https://bundlephobia.com
-```
+패키지 도입 전 크기는 https://bundlephobia.com 에서 확인한다.
 
 | 라이브러리 | gzipped 크기 | 권장 대안 |
 |---|---|---|
@@ -353,7 +356,7 @@ npx bundlephobia <package-name>
 ## ❌ 안티패턴
 
 ### Tree Shaking / 번들 분석
-- **번들 분석 안 하기** — 무엇이 큰지 모르면 최적화 못 한다. PR마다 First Load JS 변화를 본다.
+- **번들 분석 안 하기** — 무엇이 큰지 모르면 최적화 못 한다. PR마다 첫 로드 JS 변화를 본다.
 - **CJS 전체 import** — `import _ from 'lodash'`. tree shaking이 동작하지 않는다.
 - **`optimizePackageImports`를 lodash-es에 추가** — 이미 자동 목록에 있다. 중복 설정 불필요.
 - **개발 모드에서 번들 크기 측정** — 반드시 `next build` 후 측정한다.

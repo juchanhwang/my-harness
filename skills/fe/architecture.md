@@ -189,9 +189,9 @@ app/
 * **`src/`** — 선택. `app/`과 루트 설정 파일을 분리하고 싶으면 사용
 * **`proxy.ts`** (Next.js 16+) — 이전 `middleware.ts`의 새 이름. 기존 코드 마이그레이션 필요
   * export 함수 이름도 `middleware` → `proxy`. `npx @next/codemod@latest middleware-to-proxy .`가 파일·export·관련 config 이름을 함께 바꾼다
-  * `middleware.ts`는 deprecated지만 16에서도 동작한다. `proxy`는 Node.js 런타임 전용(`runtime` 설정 시 에러)이라 Edge가 필요하면 `middleware`를 유지한다
+  * `middleware.ts`는 deprecated지만 16에서도 동작한다. `proxy`는 Node.js 런타임 전용(`runtime` 설정 시 에러)이라 Edge가 필요하면 `middleware`를 유지한다. 라우트의 `export const runtime = 'edge'`는 deprecated이므로 새 코드에 쓰지 않는다 ([안내](https://nextjs.org/docs/messages/edge-runtime-deprecated))
 
-> 📎 출처: [Next.js 16 업그레이드 · middleware to proxy](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/02-guides/upgrading/version-16.mdx) · [Codemods · middleware-to-proxy](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/02-guides/upgrading/codemods.mdx) · [proxy.mdx · Runtime](https://github.com/vercel/next.js/blob/v16.2.9/docs/01-app/03-api-reference/03-file-conventions/proxy.mdx)
+> 📎 출처: [Next.js 16 업그레이드 · middleware to proxy](https://nextjs.org/docs/app/guides/upgrading/version-16) · [Codemods · middleware-to-proxy](https://nextjs.org/docs/app/guides/upgrading/codemods) · [proxy.mdx · Runtime](https://nextjs.org/docs/app/api-reference/file-conventions/proxy)
 
 ### 3.4 ❌ 금지 — Type-Based Flat
 
@@ -250,17 +250,17 @@ import { useOrders } from '@/features/orders/hooks/useOrders';
 
 ### 4.3 ESLint로 경계 강제 — `no-restricted-paths`
 
-규칙을 문서로만 남기면 지켜지지 않는다. `eslint-plugin-import`의 `no-restricted-paths`로 기계적으로 차단한다.
+규칙을 문서로만 남기면 지켜지지 않는다. `eslint-plugin-import-x`의 `no-restricted-paths`로 기계적으로 차단한다. (`eslint-plugin-import`는 ESLint 10을 지원하지 않는다.)
 
 ```js
 // eslint.config.js (Flat Config 기준)
-import importPlugin from 'eslint-plugin-import';
+import { importX } from 'eslint-plugin-import-x';
 
 export default [
   {
-    plugins: { import: importPlugin },
+    plugins: { 'import-x': importX },
     rules: {
-      'import/no-restricted-paths': ['error', {
+      'import-x/no-restricted-paths': ['error', {
         zones: [
           // features 사이 직접 import 금지
           {
@@ -361,7 +361,7 @@ export function FavoriteButton({ orderId }: { orderId: string }) {
 // ❌ 페이지 전체가 클라이언트 — 서버 렌더링 이점 모두 상실
 'use client';
 export default function OrdersPage() {
-  const { data } = useQuery(['orders'], fetchOrders);
+  const { data } = useQuery({ queryKey: ['orders'], queryFn: fetchOrders });
   return <OrderList orders={data} />;
 }
 

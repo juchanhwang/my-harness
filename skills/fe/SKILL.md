@@ -13,13 +13,13 @@ description: >
 
 # FE Domain Knowledge
 
-매핑 테이블의 참조 파일에는 프로젝트 고유의 컨벤션, 검증된 패턴, 안티패턴이 담겨 있다.
-이를 읽지 않으면 프로젝트 스타일과 충돌하는 코드를 작성하게 되고, 리뷰에서 반려된다.
+매핑 테이블의 참조 파일에는 여러 프로젝트에 공통으로 쓰는 패턴과 안티패턴이 담겨 있다.
+프로젝트의 CLAUDE.md나 기존 코드와 다르면 프로젝트를 따른다.
 코드를 작성하거나 리뷰하기 전에 아래 매핑 테이블에서 태스크에 해당하는 파일을 반드시 Read하라.
 
 **기본 경로**: `~/.claude/skills/fe/` — 아래 테이블의 파일명 앞에 이 경로를 붙여서 Read한다.
 
-> 📎 **Next.js 공식 API 레퍼런스는 `vendor/vercel/`에 있다. 필요할 때 Read한다.** FE 스킬 본문은 **팀 고유 컨벤션**(nuqs URL state, `ActionResult<T>` 타입, Toss TDS 패턴 등)만 다룬다.
+> 📎 **Next.js 공식 API 레퍼런스는 `vendor/vercel/`에 있다. 필요할 때 Read한다.** FE 스킬 본문은 **공통 패턴과 선택 기준**(nuqs URL state, `ActionResult<T>` 타입, Toss TDS 패턴 등)을 다룬다.
 >
 > | 주제 | 참고 문서 |
 > |---|---|
@@ -31,7 +31,7 @@ description: >
 > | shadcn/ui CLI, 컴포넌트 설치/테마 | context7으로 shadcn/ui 공식 문서 조회 |
 > | React 성능 규칙(64 rules, waterfall/bundle/rerender) | `performance-react-rendering.md` + `react-effects.md` |
 >
-> vendor 문서는 0.50.0 시점 스냅샷이다. 버전 의존 API이거나 프로젝트 Next 버전과 어긋나 보이면 context7(`/vercel/next.js`)로 최신 공식 문서를 확인하고, 공식 문서를 우선한다.
+> **설치된 Next.js에 공식 문서가 들어 있으면 그것을 우선한다.** `node_modules/next/dist/docs/`(16.2 이상)에 설치된 버전과 맞는 문서가 있고, `llms.txt`에서 주제를 검색한다. 모노레포는 `next`를 의존하는 앱 폴더에서 찾는다. 없으면 context7(`/vercel/next.js`)로 조회한다. vendor 문서는 복사해 둔 스냅샷이라 이들과 다르면 공식 문서를 따른다.
 >
 > `⚡` 표시된 태스크 행은 로컬 vendor 문서(`vendor/vercel/`)를 필요 시 Read한다. FE 고유 보조 파일은 항상 Read한다.
 
@@ -41,10 +41,13 @@ description: >
 - **아키텍처 5 기본 원칙** (architecture.md §1): Colocation · AHA · 단방향 의존성 · Server-First · SRP
 
 ## 기술 스택
+
+**버전**: 새 프로젝트는 최신 안정판을 쓰고 `npm view <패키지> version`으로 확인한다. 기존 프로젝트는 설치된 버전을 따른다. 문서의 "v5부터" 같은 표기는 그 버전에서 방법이 바뀌었다는 뜻이지, 그 버전을 쓰라는 뜻이 아니다. 예시가 설치된 버전과 맞지 않으면 그 버전의 공식 문서를 우선한다.
+
 * **Language**: TypeScript (strict mode)
 * **Framework**: React latest, Next.js (App Router)
 * **상태 관리**: Zustand (클라이언트), TanStack Query (서버 상태)
-* **스키마 검증**: Zod 4 — 문자열 포맷은 `z.email()`·`z.url()`·`z.uuid()`, 필드 에러는 `z.flattenError(err).fieldErrors`. v3식 `z.string().email()`·`err.flatten()`은 deprecated
+* **스키마 검증**: Zod — 문자열 포맷은 `z.email()`·`z.url()`·`z.uuid()`, 필드 에러는 `z.flattenError(err).fieldErrors`. v3식 `z.string().email()`·`err.flatten()`은 deprecated
 * **디자인 시스템**: TDS (Toss Design System) 패턴, shadcn/ui
 * **유틸리티**: es-toolkit, overlay-kit, es-hangul
 * **빌드**: Turborepo, pnpm

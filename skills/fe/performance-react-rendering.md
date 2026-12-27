@@ -33,19 +33,29 @@ React Compiler는 빌드 타임에 컴포넌트와 값을 자동으로 메모이
 ### 도입 절차
 
 ```bash
-npm install -D babel-plugin-react-compiler@latest
-npm install -D eslint-plugin-react-hooks@latest
+pnpm add -D babel-plugin-react-compiler eslint-plugin-react-hooks
 ```
 
-```js
-// babel.config.js — React Compiler는 반드시 첫 번째에 배치
-module.exports = {
-  plugins: [
-    'babel-plugin-react-compiler',
-    // ... 다른 plugin
-  ],
-};
+**Next.js** — `next.config.ts`에 켠다. Babel 설정 파일은 만들지 않는다.
+
+```ts
+const nextConfig: NextConfig = { reactCompiler: true };
 ```
+
+**Vite** — `@vitejs/plugin-react` 6부터 `react({ babel: … })` 옵션이 없어졌다. `@rolldown/plugin-babel`을 추가로 설치한다.
+
+```ts
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
+
+export default defineConfig({
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] })],
+});
+```
+
+**그 밖의 Babel 빌드** — `babel.config.js`의 `plugins` **첫 번째**에 `'babel-plugin-react-compiler'`를 둔다.
+
+> 📎 출처: [React Compiler · Installation](https://react.dev/learn/react-compiler/installation) · [Next.js · reactCompiler](https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler)
 
 - **React 19**: 추가 런타임 불필요 (`react/compiler-runtime` 내장)
 - **React 17/18**: `react-compiler-runtime`을 `dependencies`(devDependencies 아님)에 추가하고 `target: '18'` 명시
@@ -68,6 +78,7 @@ module.exports = {
 │       수동 useMemo/useCallback/memo를 선제적으로 작성하지 않는다.
 │       다음 escape hatch에서만 수동 사용:
 │         (1) 메모이즈 값이 useEffect 의존성으로 들어가 effect 재실행을 막아야 할 때
+             (effect 안에서 최신 값을 읽기만 하는 콜백이면 useEffectEvent — react-effects.md §3)
 │         (2) 컴파일러 휴리스틱보다 더 정밀한 제어가 필요할 때
 │         (3) 컴파일이 특정 컴포넌트에서 문제일 때 → "use no memo" + TODO
 │
@@ -416,6 +427,8 @@ function VirtualList({ items }: { items: Item[] }) {
   );
 }
 ```
+
+> React Compiler는 `useVirtualizer`를 쓰는 컴포넌트를 **최적화하지 않고 건너뛴다**(React Hook Form의 `watch()`도 같다). 이 컴포넌트에서는 자동 메모이제이션을 기대하지 말고, 무거운 행은 별도 컴포넌트로 분리한다. — [incompatible-library](https://react.dev/reference/eslint-plugin-react-hooks/lints/incompatible-library)
 
 ***
 

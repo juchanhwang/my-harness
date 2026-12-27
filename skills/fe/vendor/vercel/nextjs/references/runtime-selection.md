@@ -2,6 +2,8 @@
 
 ## Use Node.js Runtime by Default
 
+**`runtime = 'edge'` is deprecated** ([Edge Runtime Deprecated](https://nextjs.org/docs/messages/edge-runtime-deprecated)). Do not add it to new routes. In existing code, remove the export; Node.js is the default.
+
 Use the default Node.js runtime for new routes and pages. Only use Edge runtime if the project already uses it or there's a specific requirement.
 
 ```tsx

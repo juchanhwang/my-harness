@@ -78,11 +78,10 @@ pnpm add -D fast-check @fast-check/vitest
 
 JS/TS에서 쓸 라이브러리는 fast-check 하나다. jsverify(마지막 릴리스 2018)와 testcheck(2017)는 유지보수가 멈췄다.
 
-| 패키지 | 버전 | 요구 사항 |
-|---|---|---|
-| `fast-check` 5.x | 2026-12 출시 | Node ≥ 22.12, TypeScript ≥ 5.8, ESM 전용, `moduleResolution`은 `bundler`·`nodenext` |
-| `fast-check` 4.11.x | 위 조건을 못 맞추는 프로젝트 | — |
-| `@fast-check/vitest` 0.6.x | fast-check 4·5 모두 지원 | Vitest 4·5. Vitest 3 이하는 0.3.x |
+| 패키지 | 고르는 기준 |
+|---|---|
+| `fast-check` | 최신 안정판. v5부터 ESM 전용이고 `moduleResolution`이 `bundler`·`nodenext`여야 한다. 맞출 수 없는 프로젝트만 v4를 쓴다 |
+| `@fast-check/vitest` | 버전마다 지원하는 Vitest가 다르다. `npm view @fast-check/vitest peerDependencies`로 확인한다 |
 
 설치 전에 프로젝트의 `fast-check` 버전을 확인하고, 그 버전의 문법으로 쓴다(§3의 v4/v5 차이).
 4 → 5 이행은 공식 codemod를 쓴다: https://fast-check.dev/docs/migration-guide/from-4.x-to-5.x/
@@ -121,7 +120,7 @@ test.prop([fc.string()], { numRuns: 500 })('정규화는 멱등이다', (s) => {
 
 `fc.assert`를 직접 쓸 때(모델 기반 테스트, 테스트 하나에 여러 속성)는 **항상 `await`한다.**
 
-| | fast-check 5 | fast-check 4.11 |
+| | fast-check 5 | fast-check 4 |
 |---|---|---|
 | import | `import * as fc from 'fast-check'` (default import 없음) | 같게 쓴다 |
 | 실행 | `await fc.assert(fc.property(arb, predicate))` — 항상 Promise | `await fc.assert(fc.asyncProperty(arb, predicate))` — 공식 이행 가이드 권장 |

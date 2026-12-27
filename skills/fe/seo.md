@@ -1,8 +1,18 @@
 # SEO
 
-> 핵심 메시지: **"Metadata API 기본은 [`metadata.md`](vendor/vercel/nextjs/references/metadata.md)가 담당한다. 이 문서는 FE 팀 판단 기준과 Next.js 16 특화 함정만 다룬다."**
+> 핵심 메시지: **"Metadata API 기본은 [`metadata.md`](vendor/vercel/nextjs/references/metadata.md)가 담당한다. 이 문서는 판단 기준과 Next.js 16 특화 함정만 다룬다."**
 
 Metadata API 사용법(`export const metadata`, `generateMetadata`, 상속/병합 규칙), sitemap/robots 파일 컨벤션, 동적 OG 이미지 기본 사용법은 [`metadata.md`](vendor/vercel/nextjs/references/metadata.md)가 담당한다. 이 문서는 **그 위에서의 판단과 함정**에만 집중한다.
+
+## 목차
+
+- [1. FE SEO 체크리스트](#1-fe-seo-체크리스트) — `metadataBase`, 필수 항목, hreflang
+- [2. LCP 이미지 — `priority`는 deprecated (Next.js 16)](#2-lcp-이미지--priority는-deprecated-nextjs-16) — 세 prop의 의미, 권장 패턴
+- [3. 동적 OG 이미지 — `opengraph-image.tsx`](#3-동적-og-이미지--opengraph-imagetsx) — 파일 컨벤션, 주요 함정
+- [4. 구조화 데이터 (JSON-LD) — 판단 기준](#4-구조화-데이터-json-ld--판단-기준) — 추가 기준, 제한된 타입, schema-dts, 검증
+- [5. `generateMetadata` + Cache Components 판단](#5-generatemetadata--cache-components-판단)
+- [6. Sitemap 주의](#6-sitemap-주의) — `priority`/`changefreq` 무시, `generateSitemaps` 변경
+- [7. 안티패턴](#7-안티패턴)
 
 ***
 
@@ -10,7 +20,7 @@ Metadata API 사용법(`export const metadata`, `generateMetadata`, 상속/병�
 
 ### 1.1 `metadataBase` — 상대 경로 있으면 필수
 
-`openGraph.images`, `alternates.canonical`, `alternates.languages` 중 **상대 경로를 하나라도** 사용하면 `metadataBase` 설정은 필수다. 누락 시 **빌드 에러**가 발생한다(warning 아님).
+`openGraph.images`, `alternates.canonical`, `alternates.languages` 중 **상대 경로를 하나라도** 사용하면 `metadataBase` 설정은 필수다. 누락하면 소셜 이미지가 엉뚱한 기본 origin으로 만들어지고 경고만 나오거나, 다른 URL 필드가 상대 경로로 남는다. **빌드가 막아 주지 않으므로** 직접 확인한다([generateMetadata](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#metadatabase)).
 
 ```tsx
 // app/layout.tsx
@@ -100,9 +110,9 @@ export const metadata: Metadata = {
 <Image src="/hero.jpg" priority />
 ```
 
-**`preload`는 특수 케이스만**이다. Next.js 공식 문서는 "대부분의 경우 `loading="eager"` 또는 `fetchPriority="high"`를 쓰라"고 명시한다. `<head>`에 preload 링크가 꼭 필요한 경우에만 `preload={true}`를 쓴다 — `priority`, `loading="lazy"`, `fetchPriority`와 **동시 사용 시 런타임 에러**다.
+**`preload`는 특수 케이스만**이다. Next.js 공식 문서는 대부분 `loading="eager"`를 쓰고, 우선순위도 올려야 하면 `fetchPriority="high"`를 더하라고 한다. `<head>`에 preload 링크가 꼭 필요한 경우에만 `preload={true}`를 쓴다. `preload`는 `fetchPriority`와 함께 쓸 수 있지만, `priority`·`loading="lazy"`와 **동시에 쓰면 런타임 에러**다.
 
-> 📎 출처: [next/image preload](https://nextjs.org/docs/app/api-reference/components/image#preload), [소스 코드](https://github.com/vercel/next.js/blob/v16.2.3/packages/next/src/shared/lib/get-img-props.ts#L39-L44)
+> 📎 출처: [next/image preload](https://nextjs.org/docs/app/api-reference/components/image#preload), [소스 코드](https://github.com/vercel/next.js/blob/v16.5.3/packages/next/src/shared/lib/get-img-props.ts)
 
 ***
 
@@ -159,13 +169,14 @@ Google이 실제로 rich result로 노출하는 타입만 가치 있다. 나머�
 |---|---|
 | 블로그/뉴스 | `Article`, `BlogPosting`, `NewsArticle` |
 | 이커머스 | `Product`, `Offer`, `AggregateRating` |
-| 브랜드/조직 | `Organization`, `WebSite` (sitelinks search box) |
+| 브랜드/조직 | `Organization`, `WebSite` (사이트 이름) |
 | 전체 공통 | `BreadcrumbList` — 경로가 의미 있으면 거의 모든 페이지 |
 
 ### 주의 — deprecated/제한된 타입
 
 - **`HowTo`**: Google이 2023-09에 rich result 전면 deprecated 발표. **2026 현재 search gallery에 없음.** 새로 추가하지 마라
-- **`FAQPage`**: 2023-08 이후 authoritative government/health 사이트에만 제한 적용. 일반 사이트에 추가해도 rich result 노출 **거의 없음**. "FAQ 넣으면 리치 리절트 나온다"는 기대 금지
+- **`FAQPage`**: FAQ rich result가 2026-05에 종료됐다. 추가해도 노출되지 않는다
+- **sitelinks search box** (`WebSite`의 `SearchAction`): 2024-11에 종료됐다 — [Google Search 업데이트](https://developers.google.com/search/updates)
 
 ### schema-dts 권장
 
@@ -183,12 +194,16 @@ const articleLd: WithContext<Article> = {
   image: post.ogImage,
 }
 
-// 타입 안전 JSON-LD 주입
+// JSON.stringify는 `</script>`를 막지 못한다. `<`를 치환하지 않으면 제목 같은 사용자 입력으로 XSS가 된다
 <script
   type="application/ld+json"
-  dangerouslySetInnerHTML={{ __html: JSON.stringify(articleLd) }}
+  dangerouslySetInnerHTML={{
+    __html: JSON.stringify(articleLd).replace(/</g, '\\u003c'),
+  }}
 />
 ```
+
+> 📎 출처: [Next.js · JSON-LD](https://nextjs.org/docs/app/guides/json-ld)
 
 ### 검증
 
@@ -246,7 +261,7 @@ export default async function sitemap(props: {
 }
 ```
 
-> 📎 출처: [sitemap.ts 변경](https://github.com/vercel/next.js/blob/v16.2.3/docs/01-app/03-api-reference/03-file-conventions/01-metadata/sitemap.mdx#L352-L426)
+> 📎 출처: [generateSitemaps](https://nextjs.org/docs/app/api-reference/functions/generate-sitemaps)
 
 ***
 
@@ -272,7 +287,7 @@ alternates: { languages: { 'UK': '...' } }
 // ✅ 언어-지역
 alternates: { languages: { 'en-GB': '...', 'x-default': '...' } }
 
-// ❌ metadataBase 없이 상대 경로 — 빌드 에러
+// ❌ metadataBase 없이 상대 경로 — 엉뚱한 origin, 경고만 나옴
 openGraph: { images: ['/og.png'] }
 
 // ❌ CSR 전용 페이지에서 SEO 기대

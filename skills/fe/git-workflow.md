@@ -2,6 +2,15 @@
 
 > 핵심 메시지: **"커밋은 코드 히스토리가 아니라 의사결정 히스토리다."**
 
+## 목차
+
+- [1. 브랜치 전략 — Trunk-Based Development](#1-브랜치-전략--trunk-based-development) — 브랜치 네이밍
+- [2. 커밋 메시지 (Conventional Commits)](#2-커밋-메시지-conventional-commits) — 예시, 타입
+- [3. PR 작성](#3-pr-작성)
+- [4. 코드 리뷰](#4-코드-리뷰)
+- [5. Rebase vs Merge](#5-rebase-vs-merge)
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. 브랜치 전략 — Trunk-Based Development

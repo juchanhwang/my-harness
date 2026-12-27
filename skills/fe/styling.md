@@ -4,6 +4,15 @@
 
 이 문서는 Claude의 학습 데이터가 v3 기준이라 v4에서 틀리기 쉬운 지점에 집중한다. 일반 Tailwind 사용법이나 반응형 디자인 같은 기본 지식은 설명하지 않는다. 컴포넌트 합성·변형 관리(`cva`)는 [design-system.md](design-system.md)를 참조한다.
 
+## 목차
+
+- [1. Tailwind v4 — v3와 달라진 것](#1-tailwind-v4--v3와-달라진-것) — CSS 설정, 엔트리·PostCSS, 이름·기본값 변경, `@utility`, 다크 모드
+- [2. 디자인 토큰 — `@theme inline` 패턴](#2-디자인-토큰--theme-inline-패턴) — shadcn/ui 필수 패턴
+- [3. 색상 — 시맨틱 토큰만](#3-색상--시맨틱-토큰만)
+- [4. `cn()` — 클래스 병합](#4-cn--클래스-병합)
+- [5. 애니메이션](#5-애니메이션) — 선택 기준, 패키지명, `prefers-reduced-motion`
+- [6. 안티패턴](#6-안티패턴)
+
 ***
 
 ## 1. Tailwind v4 — v3와 달라진 것
@@ -61,10 +70,10 @@ v3와 같은 클래스명인데 의미가 달라진 것들. v3 감각으로 쓰�
 
 ```css
 /* ❌ v3 — v4에서는 variant(hover:, lg: 등) 미적용 */
-@layer utilities { .tab-4 { tab-size: 4; } }
+@layer utilities { .text-box-trim { text-box: trim-both cap alphabetic; } }
 
 /* ✅ v4 */
-@utility tab-4 { tab-size: 4; }
+@utility text-box-trim { text-box: trim-both cap alphabetic; }
 ```
 
 ### 1.5 다크 모드
@@ -111,7 +120,7 @@ shadcn/ui는 light/dark 토글이 필요하므로 **값은 `:root`와 `.dark`에
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) * 0.8);
 }
 ```
 
@@ -152,16 +161,26 @@ import { twMerge } from "tailwind-merge"
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs))
 ```
 
-**`tailwind-merge`는 반드시 v3.5+를 쓴다.** v2.x는 Tailwind v3 전용이라 v4 프로젝트에서 클래스 병합이 잘못 동작한다.
+**Tailwind v4에는 `tailwind-merge` v3 이상을 쓴다.** v2는 Tailwind v3 전용이라 클래스 병합이 잘못 동작한다.
 
-`@theme`에 커스텀 색상을 추가했다면 `extendTailwindMerge`로 classGroups를 알려줘야 병합이 정상 동작한다. 증상: `cn("bg-brand-500", "bg-brand-700")`에서 둘 다 살아있으면 extend 누락.
+커스텀 **색상·폰트** 토큰은 설정 없이 병합된다. **글자 크기·radius·shadow·spacing** 토큰은 `extendTailwindMerge`에 이름을 알려야 한다. 빠뜨리면 두 클래스가 모두 남거나, `cn("text-heading1", "text-brand-500")`에서 글자 크기가 색상으로 오인돼 **조용히 사라진다.**
+
+```ts
+import { extendTailwindMerge } from "tailwind-merge"
+
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: { text: ["heading1"], radius: ["card"], shadow: ["card"], spacing: ["gutter"] },
+  },
+})
+```
 
 **동적 클래스 금지:** Tailwind JIT는 `bg-${color}-500`을 감지 못한다. 전체 클래스 문자열 맵을 쓴다.
 
 ```tsx
 const variants = {
   primary: "bg-primary text-primary-foreground",
-  destructive: "bg-destructive text-destructive-foreground",
+  destructive: "bg-destructive text-white",
 } as const
 ```
 
@@ -182,8 +201,8 @@ const variants = {
 
 | 구 이름 | 현재 이름 | 비고 |
 |---|---|---|
-| `framer-motion` | **`motion`** | 2025년 리브랜드. `import { motion } from "motion/react"` |
-| `tailwindcss-animate` | **`tw-animate-css`** | v4 CSS-first 철학에 맞춰 교체. shadcn v4 기본. 최소 1.4.0 |
+| `framer-motion` | **`motion`** | 이름이 바뀌었다. `import { motion } from "motion/react"` |
+| `tailwindcss-animate` | **`tw-animate-css`** | v4 CSS-first 철학에 맞춰 교체. shadcn 기본 |
 
 ### `prefers-reduced-motion`
 
@@ -213,8 +232,8 @@ theme: { extend: { colors: { brand: '#3b82f6' } } }
 // ✅ @theme inline { --color-background: var(--background); }
 
 // ❌ @layer utilities에 커스텀 유틸 — variant 미적용
-@layer utilities { .tab-4 { tab-size: 4; } }
-// ✅ @utility tab-4 { tab-size: 4; }
+@layer utilities { .text-box-trim { text-box: trim-both cap alphabetic; } }
+// ✅ @utility text-box-trim { text-box: trim-both cap alphabetic; }
 
 // ❌ 구 패키지명
 framer-motion, tailwindcss-animate, tailwind-merge@2.x

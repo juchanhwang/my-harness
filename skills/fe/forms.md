@@ -2,6 +2,15 @@
 
 > 핵심 메시지: **"React Hook Form + Zod. 이 조합이면 어떤 폼이든 커버 가능하다."**
 
+## 목차
+
+- [1. 기본 구조](#1-기본-구조)
+- [2. 유효성 검증 전략](#2-유효성-검증-전략)
+- [3. 복잡한 폼 패턴](#3-복잡한-폼-패턴) — 다단계 폼, `useFieldArray`
+- [4. shadcn/ui 통합 — `Controller` + `Field`](#4-shadcnui-통합--controller--field)
+- [5. 서버 액션 연동](#5-서버-액션-연동) — `ActionResult<T>`, `useActionState`, 권한 검증
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. 기본 구조
@@ -81,8 +90,9 @@ function MultiStepForm() {
       {step === 3 && <ConfirmStep form={form} />}
 
       <div>
-        {step > 1 && <Button onClick={() => setStep(s => s - 1)}>이전</Button>}
-        {step < 3 && <Button onClick={() => setStep(s => s + 1)}>다음</Button>}
+        {/* form 안 버튼의 기본값은 submit이라, type="button"이 없으면 누를 때 폼이 제출된다 */}
+        {step > 1 && <Button type="button" onClick={() => setStep(s => s - 1)}>이전</Button>}
+        {step < 3 && <Button type="button" onClick={() => setStep(s => s + 1)}>다음</Button>}
         {step === 3 && <Button type="submit">제출</Button>}
       </div>
     </form>
@@ -101,42 +111,50 @@ const { fields, append, remove } = useFieldArray({
 return fields.map((field, index) => (
   <div key={field.id}>
     <Input {...form.register(`items.${index}.name`)} />
-    <Button onClick={() => remove(index)}>삭제</Button>
+    <Button type="button" onClick={() => remove(index)}>삭제</Button>
   </div>
 ));
 ```
 
+> 📎 출처: [MDN · button `type`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button#type) · [React Hook Form · useFieldArray](https://react-hook-form.com/docs/usefieldarray)
+
 ***
 
-## 4. shadcn/ui Form 통합
+## 4. shadcn/ui 통합 — `Controller` + `Field`
+
+shadcn 공식 가이드는 `Form`/`FormField` 래퍼 대신 React Hook Form의 `Controller`와 `Field`를 쓴다. 래퍼가 해 주던 `id`·`aria-invalid` 연결을 **직접 적어야 한다**. 프로젝트에 `components/ui/form.tsx`가 이미 있으면 그 방식을 유지한다.
 
 ```tsx
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+import { Controller } from 'react-hook-form';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 
-<Form {...form}>
-  <form onSubmit={form.handleSubmit(onSubmit)}>
-    <FormField
-      control={form.control}
-      name="email"
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>이메일</FormLabel>
-          <FormControl>
-            <Input placeholder="email@example.com" {...field} />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  </form>
-</Form>
+<form onSubmit={form.handleSubmit(onSubmit)}>
+  <Controller
+    control={form.control}
+    name="email"
+    render={({ field, fieldState }) => (
+      <Field data-invalid={fieldState.invalid}>
+        <FieldLabel htmlFor={field.name}>이메일</FieldLabel>
+        <Input
+          {...field}
+          id={field.name}
+          aria-invalid={fieldState.invalid}
+          placeholder="email@example.com"
+        />
+        {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+      </Field>
+    )}
+  />
+</form>
 ```
+
+> 📎 출처: [shadcn/ui · React Hook Form](https://ui.shadcn.com/docs/forms/react-hook-form)
 
 ***
 
 ## 5. 서버 액션 연동
 
-> Next.js Server Actions 기본 동작/디렉티브/revalidate 규칙은 [`directives.md`](vendor/vercel/nextjs/references/directives.md)·[`data-patterns.md`](vendor/vercel/nextjs/references/data-patterns.md)를 필요할 때 Read한다. 이 절은 **FE 팀 컨벤션**(`ActionResult<T>` 판별 유니온·권한 검증·클라이언트 바인딩)에 집중한다.
+> Next.js Server Actions 기본 동작/디렉티브/revalidate 규칙은 [`directives.md`](vendor/vercel/nextjs/references/directives.md)·[`data-patterns.md`](vendor/vercel/nextjs/references/data-patterns.md)를 필요할 때 Read한다. 이 절은 **이 스킬의 패턴**(`ActionResult<T>` 판별 유니온·권한 검증·클라이언트 바인딩)에 집중한다.
 
 ### 5.1 `ActionResult<T>` — 판별 유니온으로 반환
 
@@ -163,9 +181,9 @@ type ActionResult<T> =
     };
 
 export async function createUser(
-  _prev: ActionResult<User> | null,
+  _prev: ActionResult<{ id: string }> | null,
   formData: FormData,
-): Promise<ActionResult<User>> {
+): Promise<ActionResult<{ id: string }>> {
   const raw = {
     email: String(formData.get('email') ?? ''),
     name: String(formData.get('name') ?? ''),
@@ -182,9 +200,12 @@ export async function createUser(
 
   const user = await db.users.create(parsed.data);
   revalidatePath('/users');
-  return { success: true, data: user };
+  // 반환값은 브라우저로 전송된다. 레코드 전체가 아니라 화면에 필요한 값만 돌려준다
+  return { success: true, data: { id: user.id } };
 }
 ```
+
+> 📎 출처: [Next.js 데이터 보안 가이드 · Controlling return values](https://nextjs.org/docs/app/guides/data-security#controlling-return-values)
 
 ### 5.2 클라이언트 바인딩 — `useActionState`
 

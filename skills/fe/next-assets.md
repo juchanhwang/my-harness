@@ -6,11 +6,17 @@
 
 > 📎 **[`image.md`](vendor/vercel/nextjs/references/image.md)·[`font.md`](vendor/vercel/nextjs/references/font.md)**가 remote image config / Blur placeholder 세부 / Tailwind CSS 통합 / local font 멀티 파일 구성을 **보완**한다. 이 문서는 그 문서가 빠뜨린 Next.js 16 변경사항 (`preload` prop, `adjustFontFallback` 원리)과 FE 팀 관점의 의사결정 기준에 집중한다.
 
+## 목차
+
+- [1. Image 최적화 — `next/image`](#1-image-최적화--nextimage) — CLS 방지, `sizes`, LCP 이미지, `quality`, 체크리스트
+- [2. Font 최적화 — `next/font`](#2-font-최적화--nextfont) — 기본 사용, `adjustFontFallback`, Variable Fonts, preload 범위, 여러 폰트, 체크리스트
+- [❌ 안티패턴](#-안티패턴)
+
 ***
 
 ## 1. Image 최적화 — `next/image`
 
-`next/image`는 size optimization (자동 WebP/AVIF 포맷 서빙), visual stability (layout shift 자동 방지), native lazy loading, on-demand resizing을 제공한다.
+`next/image`는 size optimization (자동 WebP 서빙. AVIF는 `images.formats`에 `'image/avif'`를 추가해야 한다), visual stability (layout shift 자동 방지), native lazy loading, on-demand resizing을 제공한다.
 
 출처: [Next.js Docs · Image](https://nextjs.org/docs/app/api-reference/components/image) · [web.dev · Optimize LCP](https://web.dev/articles/optimize-lcp)
 
@@ -57,27 +63,25 @@ import hero from './hero.jpg'
 
 > ⚠️ **Next.js 16부터 `priority` prop이 deprecated되고 `preload` prop으로 대체되었다.**
 >
-> "Starting with Next.js 16, the `priority` property has been deprecated in favor of the `preload` property in order to make the behavior clear."
+> "Starting with Next.js 16, the `priority` property is deprecated. Use `preload` to preserve the same preloading behavior, or `loading="eager"` if you only need to disable lazy loading."
 >
-> — [Next.js Docs · Image](https://nextjs.org/docs/app/api-reference/components/image) (v16.0.0)
+> — [Next.js Docs · Image](https://nextjs.org/docs/app/api-reference/components/image#priority)
 
 #### 공식 사용 기준
 
-> "**When to use it:**
-> - The image is the **Largest Contentful Paint (LCP)** element.
-> - The image is above the fold, typically the hero image.
-> - You want to begin loading the image in the `<head>`, before it's discovered later in the `<body>`.
+> "Use `preload` for a known Largest Contentful Paint (LCP) image, such as a hero image, when you want the browser to start loading it before discovering its `<img>` element in the `<body>`."
 >
-> **When not to use it:**
+> "**When not to use it:**
 > - When you have multiple images that could be considered the LCP element depending on the viewport.
-> - When the `loading` property is used.
-> - When the `fetchPriority` property is used.
+> - When the `loading` property is used."
 >
-> In most cases, you should use `loading='eager'` or `fetchPriority='high'` instead of `preload`."
+> "In most cases, use `loading="eager"` for an above-the-fold image to disable lazy loading. Add `fetchPriority="high"` to ask the browser to prioritize that request over other images. `fetchPriority` alone does not disable lazy loading."
+>
+> — [Next.js Docs · Image · preload](https://nextjs.org/docs/app/api-reference/components/image#preload)
 
 #### 분기 규칙
 
-기본은 `loading="eager"`와 `fetchPriority="high"`를 함께 주는 것이다. 공식 문서가 "In most cases" 이쪽을 권한다. `fetchPriority`만 주면 안 된다. `<Image>`는 `priority`·`preload`·`loading`이 모두 없으면 `loading="lazy"`를 붙이므로 `<img loading="lazy" fetchpriority="high">`가 나온다 ([get-img-props.ts L426-429](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/shared/lib/get-img-props.ts#L426-L429), [L743](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/shared/lib/get-img-props.ts#L743)). `preload`는 `<head>`에 `<link rel="preload">`를 넣고 lazy를 끌 뿐 fetch 우선순위를 올리지 않는다 ([image-component.tsx](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/client/image-component.tsx#L328-L338)). `preload`는 `loading`·`fetchPriority`와 함께 쓰지 않는다 (위 "When not to use it").
+기본은 `loading="eager"`와 `fetchPriority="high"`를 함께 주는 것이다. 공식 문서가 "In most cases" 이쪽을 권한다. `fetchPriority`만 주면 안 된다. `<Image>`는 `priority`·`preload`·`loading`이 모두 없으면 `loading="lazy"`를 붙이므로 `<img loading="lazy" fetchpriority="high">`가 나온다 ([get-img-props.ts L426-429](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/shared/lib/get-img-props.ts#L426-L429), [L743](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/shared/lib/get-img-props.ts#L743)). `preload`는 `<head>`에 `<link rel="preload">`를 넣고 lazy를 끌 뿐 fetch 우선순위를 올리지 않는다 ([image-component.tsx](https://github.com/vercel/next.js/blob/10cdcda5a88d20634f7bf1e80edbc9e2ed675a99/packages/next/src/client/image-component.tsx#L328-L338)). 우선순위도 올려야 하면 `preload`에 `fetchPriority="high"`를 더한다(`<img>`와 preload 링크 양쪽에 전달된다). `preload`는 `loading`과 함께 쓰지 않는다 (위 "When not to use it").
 
 ```tsx
 // ✅ LCP 이미지 기본값 — eager + fetchPriority (viewport별로 LCP가 달라져도 동일)
@@ -123,7 +127,7 @@ module.exports = {
 
 ### 1.5 Image 체크리스트 — PR 리뷰 전 확인
 
-- [ ] **LCP 이미지** → `loading="eager"` + `fetchPriority="high"` 명시 (`fetchPriority`만 주면 lazy가 남음. `preload`는 §1.3 조건일 때만, 다른 둘과 함께 쓰지 않음)
+- [ ] **LCP 이미지** → `loading="eager"` + `fetchPriority="high"` 명시 (`fetchPriority`만 주면 lazy가 남음. `preload`는 §1.3 조건일 때만, `loading`과 함께 쓰지 않음)
 - [ ] **LCP 이미지** → `<Suspense>` 밖, static shell에 배치
 - [ ] **`fill` 사용** → `sizes` 명시
 - [ ] **remote image** → `next.config.js`의 `images.remotePatterns`에 호스트 등록
