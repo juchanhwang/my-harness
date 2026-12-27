@@ -3,7 +3,8 @@ name: fe
 description: >
   Use when working on React/Next.js/TypeScript frontend code —
   .tsx/.jsx/.ts/.css 파일 작성·수정·리뷰, 컴포넌트/훅/상태관리(Zustand,
-  TanStack Query)/폼/성능 최적화/접근성/테스트(Vitest, MSW, Playwright)/
+  TanStack Query)/폼/성능 최적화/접근성/테스트(Vitest, MSW, Playwright,
+  속성 기반 테스트 fast-check)/
   Server Actions/라우팅/리팩토링/코드 리뷰가 필요한 상황. 사용자가 명시적으로
   '프론트엔드'라고 말하지 않더라도 .tsx/.jsx 파일이 등장하거나 React/Next.js
   키워드(컴포넌트, 훅, 스타일링, 번들 최적화, React 패턴, UI 테스트 등)가
@@ -60,6 +61,7 @@ description: >
 | 테스트 작성 (기본) | 유틸·훅·로직 단위 테스트 | `testing.md` + `testing-vitest-setup.md` + `testing-msw.md` |
 | 테스트 작성 (컴포넌트) | 컴포넌트 렌더링·인터랙션 테스트 | `testing.md` + `testing-component-patterns.md` |
 | 테스트 작성 (Next.js) | RSC·라우트 핸들러·미들웨어 테스트 | `testing.md` + `testing-nextjs.md` |
+| 테스트 작성 (속성 기반) | 파싱·직렬화·정렬·reducer처럼 "어떤 입력이든 지키는 규칙"이 있는 로직, fast-check·뮤테이션 테스트 | `testing.md` + `testing-property-based.md` |
 | 성능 이슈 — SSR/streaming | Next.js SSR 런타임, `'use client'` 경계, streaming, push-down 패턴 | `performance-ssr.md` + `monitoring.md` |
 | 성능 이슈 — React 렌더링 | Compiler, memo/useMemo/useCallback, 가상화, 1ms 룰 | `performance-react-rendering.md` + `monitoring.md` |
 | 성능 이슈 — 빌드/번들 | tree-shaking, 코드 스플리팅, `optimizePackageImports`, Turborepo 캐시 | `build-optimization.md` + `ci-cd.md` |

@@ -60,7 +60,7 @@ my-harness/
 | 스킬 | 역할 | 참조 파일 |
 |---|---|---|
 | `be` | 백엔드 — Node.js/TS, PostgreSQL/Drizzle, Redis, BullMQ, Fastify 5 / NestJS 11 variant | 44개 |
-| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 34개 |
+| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 36개 |
 | `po` | 프로덕트 오너 — 비전/전략, PRD, 우선순위, 사용자 리서치, 성장 | 24개 |
 | `designer` | 디자인 — UI/UX, 디자인 시스템, 토큰, 접근성, 리서치 | 24개 |
 | `qa` | QA — 테스트 전략, 자동화, 성능/보안/접근성 테스트, 정적 분석, Figma 스타일 검수 | 24개 |
@@ -154,7 +154,7 @@ my-harness/
 </details>
 
 <details>
-<summary><b><code>fe</code> 참조 파일 (33)</b></summary>
+<summary><b><code>fe</code> 참조 파일 (35)</b></summary>
 
 **Architecture & Code Quality**
 
@@ -204,6 +204,7 @@ my-harness/
 | `testing-component-patterns.md` | 컴포넌트 렌더링·인터랙션 |
 | `testing-msw.md` | MSW 기반 네트워크 모킹 |
 | `testing-nextjs.md` | RSC·라우트 핸들러·미들웨어 테스트 |
+| `testing-property-based.md` | fast-check 속성 기반 테스트·뮤테이션 테스트 |
 
 **Operations**
 

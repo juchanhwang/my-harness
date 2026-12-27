@@ -14,6 +14,7 @@
 | 컴포넌트 렌더링/인터랙션/Custom Render | `testing-component-patterns.md` |
 | API 모킹, MSW 핸들러, 에러/지연/인증 시나리오 | `testing-msw.md` |
 | Next.js App Router (RSC, Route Handler, Server Actions, middleware) | `testing-nextjs.md` |
+| 규칙으로 말할 수 있는 순수 로직(파싱·직렬화·정렬·reducer), fast-check, 뮤테이션 테스트 | `testing-property-based.md` |
 
 ***
 
@@ -112,6 +113,9 @@ use case 접근이 닿지 않는 코드(공용 유틸, 디자인 시스템 컴�
 | **한 번 쓰고 버릴 코드** — 일회성 마이그레이션, 수명 짧은 실험 | 비용 > 이익 |
 | **Server Component 자체 렌더링** | RTL 불가 → 로직 추출 후 Unit, 나머지는 E2E (`testing-nextjs.md` §Server Component) |
 
+> Must의 순수 함수·reducer 중 "어떤 입력이든 지키는 규칙"(왕복, 불변식, 멱등)이 있는 것은 예시 테스트에
+> 속성 기반 테스트를 더한다. 속성은 예시를 대체하지 않는다 — 판단 기준은 `testing-property-based.md` §1.
+
 > Don't의 단순 컴포넌트는 검증하지 않는다는 뜻이 아니다. 별도 테스트를 쓰지 않을 뿐,
 > **부모의 통합 테스트에 자연히 포함된다.**
 
@@ -136,6 +140,7 @@ use case 접근이 닿지 않는 코드(공용 유틸, 디자인 시스템 컴�
 | 레이어 | 도구 | 대상 |
 |--------|------|------|
 | **Unit** | Vitest | 순수 함수, 유틸리티, 포맷터 |
+| **Property** | Vitest + fast-check (`@fast-check/vitest`) | 순수 로직의 규칙 — 왕복·불변식·액션 시퀀스 |
 | **Component/Integration** | Vitest + RTL + MSW | Client Component, 폼, UI 상호작용, 훅 |
 | **E2E** | Playwright | RSC, 라우팅, 결제/인증 등 크리티컬 패스 |
 | **Visual** | Storybook + Chromatic | 디자인 시스템 컴포넌트 회귀 |
@@ -244,4 +249,4 @@ it('잘못된 이메일을 입력하면 에러 메시지가 나타난다')
 
 ***
 
-> 관련: [code-quality.md](code-quality.md) · [ci-cd.md](ci-cd.md) · [testing-vitest-setup.md](testing-vitest-setup.md) · [testing-msw.md](testing-msw.md) · [testing-component-patterns.md](testing-component-patterns.md) · [testing-nextjs.md](testing-nextjs.md)
+> 관련: [code-quality.md](code-quality.md) · [ci-cd.md](ci-cd.md) · [testing-vitest-setup.md](testing-vitest-setup.md) · [testing-msw.md](testing-msw.md) · [testing-component-patterns.md](testing-component-patterns.md) · [testing-nextjs.md](testing-nextjs.md) · [testing-property-based.md](testing-property-based.md)
