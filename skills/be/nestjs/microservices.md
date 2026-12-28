@@ -1,6 +1,6 @@
 # NestJS Microservices
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 마이크로서비스 원칙(decomposition 전략, inter-service communication, service discovery)은 [../microservices.md](../microservices.md)에 정식 정의가 있다.
 
 ## 목차
@@ -37,6 +37,17 @@ NestJS가 제공하는 것:
 ```bash
 npm i @nestjs/microservices
 ```
+
+TCP 외의 transport는 드라이버를 따로 설치한다. 없으면 시작할 때 오류로 종료된다.
+
+| Transport | 패키지 |
+|---|---|
+| Redis | `ioredis` |
+| NATS | `@nats-io/transport-node` (11은 `nats`) |
+| RabbitMQ | `amqplib amqp-connection-manager` |
+| Kafka | `kafkajs` |
+| MQTT | `mqtt` |
+| gRPC | `@grpc/grpc-js @grpc/proto-loader` |
 
 ## Transporter 종류
 
@@ -131,7 +142,7 @@ const app = await NestFactory.createMicroservice<MicroserviceOptions>(
     transport: Transport.GRPC,
     options: {
       package: 'hero',
-      protoPath: join(__dirname, 'hero.proto'),
+      protoPath: join(__dirname, 'hero.proto'), // ESM 빌드면 import.meta.dirname
       url: '0.0.0.0:50051',
     },
   },
@@ -144,6 +155,7 @@ HTTP 서버와 microservice를 한 프로세스에서 동시에 실행. 공식 �
 
 ```typescript
 // main.ts
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { AppModule } from './app.module';
@@ -151,24 +163,39 @@ import { AppModule } from './app.module';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule); // 일반 HTTP app
 
+  // useGlobal*()은 connectMicroservice()보다 먼저 호출한다
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+
   // 1개 이상의 microservice를 추가로 연결
-  app.connectMicroservice<MicroserviceOptions>({
-    transport: Transport.REDIS,
-    options: { host: 'localhost', port: 6379 },
-  });
+  app.connectMicroservice<MicroserviceOptions>(
+    { transport: Transport.REDIS, options: { host: 'localhost', port: 6379 } },
+    { inheritAppConfig: true },
+  );
 
   // 여러 transport를 동시에 연결도 가능
-  app.connectMicroservice<MicroserviceOptions>({
-    transport: Transport.TCP,
-    options: { host: '0.0.0.0', port: 3001 },
-  });
+  app.connectMicroservice<MicroserviceOptions>(
+    { transport: Transport.TCP, options: { host: '0.0.0.0', port: 3001 } },
+    { inheritAppConfig: true },
+  );
 
-  app.enableShutdownHooks();
+  app.enableShutdownHooks(undefined, { useProcessExit: true });
 
-  await app.startAllMicroservices(); // ← 모든 microservice 시작
-  await app.listen(3000); // HTTP listen
+  await app.listen(3000); // HTTP listen + 모든 모듈의 초기화 hook 완료
+  await app.startAllMicroservices(); // ← 그다음에 메시지를 받기 시작
 }
 bootstrap();
+```
+
+- **`inheritAppConfig: true`가 없으면 전역 pipe·guard·interceptor·filter가 메시지 handler에 적용되지 않는다.** `useGlobal*()`뿐 아니라 `APP_GUARD`·`APP_PIPE`로 등록한 것도 마찬가지라, 인증과 검증이 HTTP에만 걸린다.
+- 상속하면 HTTP 전용 guard와 filter도 메시지에 실행된다. guard는 `context.getType()`으로 나누고, [`ProblemDetailsFilter`](./error-handling.md#problem-details-filter)는 RPC 예외를 기본 RPC filter에 넘긴다. 나누지 않으면 `RpcException`의 내용이 사라지고 모두 `Internal server error`가 된다:
+
+```typescript
+private readonly rpcFilter = new BaseRpcExceptionFilter(); // '@nestjs/microservices'
+
+override catch(exception: unknown, host: ArgumentsHost): void | Observable<unknown> {
+  if (host.getType() === 'rpc') return this.rpcFilter.catch(exception, host);
+  // ... 기존 HTTP 처리
+}
 ```
 
 사용 케이스:
@@ -226,6 +253,8 @@ interface UserCreatedEvent {
 
 @Controller()
 export class NotificationsController {
+  constructor(private readonly notificationsService: NotificationsService) {}
+
   @EventPattern('user.created')
   async handleUserCreated(@Payload() data: UserCreatedEvent): Promise<void> {
     await this.notificationsService.sendWelcomeEmail(data.userId, data.email);
@@ -242,12 +271,14 @@ import { MessagePattern, Payload, Ctx, NatsContext } from '@nestjs/microservices
 
 @MessagePattern('time.us.*')
 getDate(@Payload() data: unknown, @Ctx() context: NatsContext): string {
-  console.log(`Subject: ${context.getSubject()}`); // e.g. "time.us.east"
+  this.logger.log(`Subject: ${context.getSubject()}`); // e.g. "time.us.east"
   return new Date().toISOString();
 }
 ```
 
 각 transport마다 별도 context 타입이 있다 (`NatsContext`, `KafkaContext`, `RmqContext` 등).
+
+> `@EventPattern` handler가 `@Ctx()`를 받으면 `@EventPattern<string>('order.created')`처럼 타입 인자를 적는다. Nest 12에서는 빼면 strict 모드에서 `TS1241` 컴파일 오류가 난다.
 
 ## `ClientProxy` (Producer)
 
@@ -280,10 +311,15 @@ export class OrdersService {
 
 ```typescript
 async publishUserCreated(user: User): Promise<void> {
-  this.client.emit('user.created', { userId: user.id, email: user.email });
-  // 구독 안 해도 전송됨. return value 필요 없음.
+  // 구독 안 해도 전송되지만, 구독하지 않으면 broker 연결 실패를 알 수 없다
+  await firstValueFrom(
+    this.client.emit('user.created', { userId: user.id, email: user.email }).pipe(timeout(5000)),
+    { defaultValue: undefined }, // 값 없이 complete되는 transport가 있다
+  );
 }
 ```
+
+DB 변경과 함께 발행하는 이벤트는 여기서 바로 보내지 않는다. commit 뒤 발행 전에 죽으면 유실되므로 [Outbox](../message-queues.md#outbox-pattern-transactional-outbox)에 insert하고, 위 코드는 relay에서 쓴다.
 
 ## `ClientsModule.register` / `registerAsync`
 
@@ -374,58 +410,43 @@ export class OrdersService implements OnApplicationBootstrap {
 공식 문서 인용: *"To prevent indefinitely long waiting, you can use timeouts. ... use the `timeout` operator from rxjs within the pipe."*
 
 ```typescript
-import { firstValueFrom, throwError } from 'rxjs';
-import { catchError, timeout } from 'rxjs/operators';
-import { RequestTimeoutException } from '@nestjs/common';
+import { catchError, firstValueFrom, throwError, timeout, TimeoutError } from 'rxjs';
+import { GatewayTimeoutException } from '@nestjs/common';
 
 async fetchData(): Promise<Data> {
   return firstValueFrom(
     this.client.send<Data>({ cmd: 'get-data' }, {}).pipe(
       timeout(3000),
-      catchError((err) => {
-        if (err.name === 'TimeoutError') {
-          return throwError(() => new RequestTimeoutException('Upstream timeout'));
-        }
-        return throwError(() => err);
-      }),
+      catchError((err: unknown) =>
+        throwError(() =>
+          // 504: upstream이 늦었다. 408(RequestTimeoutException)은 클라이언트가 늦었다는 뜻이다
+          err instanceof TimeoutError ? new GatewayTimeoutException('Upstream timeout') : err,
+        ),
+      ),
     ),
   );
 }
 ```
 
-### Retry — `retryAttempts`, `retryDelay`
+### Retry
 
-TCP transport는 내장 옵션을 제공한다 (공식 문서 TCP 옵션 표):
-
-```typescript
-ClientsModule.register([
-  {
-    name: 'MATH_SERVICE',
-    transport: Transport.TCP,
-    options: {
-      host: 'math-service',
-      port: 3001,
-      retryAttempts: 5,
-      retryDelay: 1000, // ms
-    },
-  },
-]);
-```
-
-더 정교한 retry(exponential backoff + jitter)는 RxJS `retry` operator로 구현:
+TCP client에는 재시도 옵션이 없다. `retryAttempts`·`retryDelay`는 TCP **서버**의 listen 재시도와 Redis의 연결 재시도 설정이고, 메시지를 다시 보내 주지 않는다. 메시지 재시도(exponential backoff + jitter)는 RxJS `retry` operator로 구현한다. **조회이거나 멱등키를 함께 보내는 호출에만** 쓴다. timeout은 처리 실패가 아니라 응답을 못 받은 것이라, 다시 보내면 두 번 처리될 수 있다.
 
 ```typescript
-import { retry } from 'rxjs/operators';
+import { firstValueFrom, retry, timeout, timer } from 'rxjs';
 
-this.client.send(pattern, data).pipe(
-  retry({
-    count: 3,
-    delay: (error, retryCount) => {
-      const base = 100 * 2 ** retryCount; // exponential
-      const jitter = Math.random() * 100;
-      return timer(base + jitter);
-    },
-  }),
+await firstValueFrom(
+  this.client.send<Data>({ cmd: 'get-data' }, {}).pipe(
+    timeout(3000), // retry보다 앞에 두어야 시도마다 적용된다
+    retry({
+      count: 3,
+      delay: (_error, retryCount) => {
+        const base = 100 * 2 ** retryCount; // exponential
+        const jitter = Math.random() * 100;
+        return timer(base + jitter);
+      },
+    }),
+  ),
 );
 ```
 
@@ -483,7 +504,7 @@ export class MathService {
 ### 2. `send()` 결과를 subscribe 하지 않음
 
 ```typescript
-// ❌ cold observable — 호출은 되지만 응답을 기다리지 않음
+// ❌ cold observable — 구독하지 않으면 메시지 자체가 전송되지 않는다
 this.client.send({ cmd: 'sum' }, [1, 2, 3]);
 ```
 
@@ -507,12 +528,12 @@ app.connectMicroservice({ transport: Transport.REDIS, /* ... */ });
 await app.listen(3000); // ← startAllMicroservices() 빠짐
 ```
 
-반드시 `await app.startAllMicroservices()` 먼저 호출 후 `app.listen()`.
+`await app.listen()` 뒤에 `await app.startAllMicroservices()`를 호출한다. 순서를 바꾸면 `onModuleInit`·`onApplicationBootstrap`이 끝나기 전에 메시지를 받는다.
 
 ### 5. `EventPattern`에서 에러를 삼킴
 
 ```typescript
-// ❌ 처리 실패해도 broker는 성공으로 알고 ack
+// ❌ 실패한 메시지가 어디에도 남지 않는다
 @EventPattern('user.created')
 async handleUserCreated(@Payload() data: UserCreatedEvent) {
   try {
@@ -523,11 +544,37 @@ async handleUserCreated(@Payload() data: UserCreatedEvent) {
 }
 ```
 
-Kafka/RabbitMQ 같은 broker는 ack 기반이다. 실패 처리는 DLQ 또는 retry policy로 설계해야 한다. 자세한 것은 [../message-queues.md](../message-queues.md)에서 다룬다.
+**RabbitMQ는 기본값이 `noAck: true`**라 catch를 없애도 유실된다. broker가 메시지를 넘기는 순간 처리된 것으로 보기 때문이다. 유실되면 안 되는 메시지는 수동 ack로 받는다:
 
-### 6. Kafka offset 수동 관리 누락
+```typescript
+// 서버 옵션
+options: {
+  urls: [rabbitUrl],
+  queue: 'orders',
+  noAck: false,
+  prefetchCount: 10,
+  nackOnInternalError: true, // 12.6.1부터. 처리 실패를 dead letter exchange로 보낸다
+  gracefulShutdown: true, // 종료할 때 처리 중인 메시지를 기다린다
+  queueOptions: { durable: true, arguments: { 'x-dead-letter-exchange': 'orders.dlx' } },
+}
+```
 
-Kafka transport는 기본적으로 auto-commit 이지만, exactly-once를 원하면 수동 commit이 필요하다. [공식 Kafka 문서](https://docs.nestjs.com/microservices/kafka) 참조.
+```typescript
+import type { Channel, Message } from 'amqplib';
+
+@EventPattern<string>('order.created')
+async handleOrderCreated(@Payload() data: OrderCreatedEvent, @Ctx() context: RmqContext): Promise<void> {
+  await this.inventory.reserve(data.orderId); // 다시 전달될 수 있으므로 멱등해야 한다
+  const channel = context.getChannelRef() as Channel;
+  channel.ack(context.getMessage() as Message); // 성공한 뒤에만
+}
+```
+
+11에는 `nackOnInternalError`가 없으므로 `catch`에서 `channel.nack(message, false, false)`를 직접 부른다. DLQ와 재시도 설계는 [../message-queues.md](../message-queues.md)에서 다룬다.
+
+### 6. Kafka 수동 commit을 exactly-once로 착각
+
+Kafka transport는 기본적으로 auto-commit 이다. 처리가 끝난 뒤 offset을 직접 commit(`autoCommit: false`)해도 **at-least-once**다. 처리와 commit 사이에 죽으면 같은 메시지가 다시 온다. 소비자를 멱등하게 만든다(처리한 이벤트 ID를 결과와 같은 DB transaction에 기록). Kafka 안에서 읽고 쓰는 경우에만 producer transaction과 `sendOffsets`로 exactly-once가 된다. [공식 Kafka 문서](https://docs.nestjs.com/microservices/kafka) 참조.
 
 ### 7. `@nestjs/microservices`를 단순 REST API에 도입
 

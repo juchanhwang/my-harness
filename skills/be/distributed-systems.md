@@ -27,17 +27,16 @@
 // 실시간 정확도보다 응답 속도가 중요
 class LikeService {
   async addLike(postId: string, userId: string) {
-    // 1. Redis에 즉시 반영 (빠른 응답)
+    // 1. Redis에 즉시 반영 (빠른 응답). set이라 같은 사용자가 여러 번 눌러도 한 번만 들어간다
     await redis.sadd(`post:${postId}:likes`, userId);
-    await redis.incr(`post:${postId}:like_count`);
 
-    // 2. DB에 비동기 반영 (eventual consistency)
+    // 2. DB에 비동기 반영 (eventual consistency) — Worker는 PK (post_id, user_id) + ON CONFLICT DO NOTHING으로 저장
     await queue.add('sync-like', { postId, userId });
   }
 
   async getLikeCount(postId: string): Promise<number> {
-    // Redis에서 읽기 (DB와 약간 차이 가능)
-    return await redis.get(`post:${postId}:like_count`) ?? 0;
+    // Redis에서 읽기 (DB와 약간 차이 가능). 별도 카운터를 INCR하면 중복 좋아요까지 세므로 set의 크기를 읽는다
+    return redis.scard(`post:${postId}:likes`);
   }
 }
 ```
@@ -71,81 +70,136 @@ class LikeService {
 
 ### Idempotency Key 패턴
 
-```typescript
-import { eq } from 'drizzle-orm';
-import { db } from './db';
-import { idempotencyKeys, payments } from './schema';
+* 키는 **사용자와 요청 본문에 묶는다**. 묶지 않으면 같은 키를 보낸 다른 사용자가 남의 응답을 받고, 본문이 달라도 옛 응답이 나간다.
+* **먼저 insert해서 선점한다**. "조회하고 없으면 insert"는 동시 요청 두 개가 모두 조회를 통과한다.
+* 외부 결제 호출은 트랜잭션 밖에서 하고, 결제 행 ID로 만든 고정 키를 상대 API에도 넘긴다.
 
-interface IdempotencyRecord {
-  key: string;
-  statusCode: number;
-  responseBody: string;
-  createdAt: Date;
+```typescript
+import { createHash } from 'node:crypto';
+
+// 금액과 사용자 ID는 본문으로 받지 않는다 — 금액은 주문에서, 사용자는 인증에서 가져온다
+interface PaymentRequest {
+  orderId: string;
+  paymentMethodId: string;
 }
 
 async function processPayment(
+  userId: string,
   idempotencyKey: string,
   payload: PaymentRequest
 ): Promise<PaymentResponse> {
-  // 1. 이미 처리된 요청인지 확인
-  const existing = await db.query.idempotencyKeys.findFirst({
-    where: eq(idempotencyKeys.key, idempotencyKey),
+  // 필드를 직접 나열해 JSON 키 순서가 달라도 같은 해시가 나오게 한다
+  const requestHash = createHash('sha256')
+    .update(JSON.stringify([payload.orderId, payload.paymentMethodId]))
+    .digest('hex');
+  const isThisKey = and(eq(idempotencyKeys.userId, userId), eq(idempotencyKeys.key, idempotencyKey));
+
+  // 1. 키 선점 + pending 결제 생성 (한 트랜잭션)
+  const claim = await db.transaction(async (tx) => {
+    // 같은 키의 동시 요청은 앞 트랜잭션이 끝날 때까지 여기서 기다렸다가 0행을 받는다
+    const [claimed] = await tx
+      .insert(idempotencyKeys)
+      .values({ userId, key: idempotencyKey, requestHash })
+      .onConflictDoNothing()
+      .returning();
+
+    if (!claimed) {
+      const [existing] = await tx.select().from(idempotencyKeys).where(isThisKey);
+      if (existing.requestHash !== requestHash) {
+        throw new BusinessRuleError('Idempotency key was already used with a different request body.'); // 422
+      }
+      if (existing.responseBody) return { response: existing.responseBody }; // 이전 응답을 그대로 반환
+
+      // 응답이 없으면 처리 중이거나 도중에 죽은 요청이다. 같은 결제 행으로 2단계부터 다시 한다
+      const [pending] = await tx.select().from(payments).where(eq(payments.id, existing.resourceId!));
+      return { payment: pending };
+    }
+
+    const [order] = await tx
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, payload.orderId), eq(orders.userId, userId)));
+    if (!order) throw new NotFoundError('Order', payload.orderId); // 예외가 나면 키 선점도 롤백된다
+    if (order.status !== 'submitted') throw new ConflictError('Order is not payable.');
+
+    // 키가 달라도 같은 주문의 이중 결제는 부분 unique index(uq_payments_active_order)가 막는다
+    const [payment] = await tx
+      .insert(payments)
+      .values({ orderId: order.id, userId, amount: order.totalAmount, status: 'pending' })
+      .onConflictDoNothing()
+      .returning();
+    if (!payment) throw new ConflictError('Order already has an active payment.');
+
+    await tx.update(idempotencyKeys).set({ resourceId: payment.id }).where(isThisKey);
+    return { payment };
   });
 
-  if (existing) {
-    // 이전 응답을 그대로 반환
-    return JSON.parse(existing.responseBody);
-  }
+  if (claim.response) return claim.response;
+  const { payment } = claim;
 
-  // 2. 트랜잭션으로 처리 + idempotency key 저장
-  const result = await db.transaction(async (tx) => {
-    // 결제 처리
-    const payment = await tx.insert(payments).values({
-      amount: payload.amount,
-      userId: payload.userId,
-      status: 'completed',
-    }).returning();
-
-    // idempotency key 저장
-    const response = { paymentId: payment[0].id, status: 'completed' };
-    await tx.insert(idempotencyKeys).values({
-      key: idempotencyKey,
-      statusCode: 200,
-      responseBody: JSON.stringify(response),
-    });
-
-    return response;
+  // 2. 외부 결제 호출 (트랜잭션 밖). 타임아웃이면 결과를 모르므로 failed로 바꾸지 않고 예외를 그대로 낸다.
+  //    클라이언트가 같은 키로 재시도하거나 대사(reconciliation) 작업이 결과를 확인한다
+  const result = await paymentGateway.charge({
+    amount: payment.amount,
+    paymentMethodId: payload.paymentMethodId,
+    idempotencyKey: `payment-${payment.id}`,
+    metadata: { paymentId: payment.id }, // 키가 만료된 뒤에도 이 값으로 결제를 찾는다
   });
 
-  return result;
+  // 3. 결과와 응답 저장 (한 트랜잭션). 주문 상태 변경(submitted → paid)과 outbox insert도 여기에 넣는다
+  const response: PaymentResponse = { paymentId: payment.id, status: result.status };
+  await db.transaction(async (tx) => {
+    await tx
+      .update(payments)
+      .set({ status: result.status, providerPaymentId: result.id })
+      .where(and(eq(payments.id, payment.id), eq(payments.status, 'pending')));
+    await tx
+      .update(idempotencyKeys)
+      .set({ statusCode: 200, responseBody: response })
+      .where(isThisKey);
+  });
+
+  return response;
 }
 
-// Fastify route
-app.post('/api/payments', async (request, reply) => {
-  const idempotencyKey = request.headers['idempotency-key'] as string;
-  if (!idempotencyKey) {
-    return reply.status(400).send({ error: 'Idempotency-Key header required' });
-  }
-
-  const result = await processPayment(idempotencyKey, request.body);
-  return reply.send(result);
-});
+// Fastify route — 인증된 사용자만. paymentSchema에서 idempotency-key 헤더(1~255자)와 본문을 필수로 둔다
+app.post<{ Body: PaymentRequest; Headers: { 'idempotency-key': string } }>(
+  '/api/payments',
+  { preHandler: [app.authenticate], schema: paymentSchema },
+  async (request) =>
+    processPayment(request.user.sub, request.headers['idempotency-key'], request.body)
+);
 ```
+
+> **결제사의 멱등 키도 만료된다.** Stripe API v1은 [24시간이 지난 키를 지울 수 있고](https://docs.stripe.com/api/idempotent_requests), 지워진 키로 다시 호출하면 새 결제가 된다. 오래된 `pending` 결제는 다시 청구하지 말고, 청구할 때 metadata에 넣은 `payment.id`로 결제사에서 조회해 확정한다.
+
+> 외부 호출이 없는 API라면 1~3을 한 트랜잭션에 넣는다. 키 insert, 비즈니스 변경, 응답 저장이 함께 커밋되므로 "처리 중" 상태가 생기지 않는다. 메시지 소비자의 중복 방지는 [message-queues.md](message-queues.md#outbox-pattern-transactional-outbox)의 `processed_events` 참조.
 
 ### DB 스키마
 
 ```sql
 CREATE TABLE idempotency_keys (
-  key VARCHAR(255) PRIMARY KEY,
-  status_code INTEGER NOT NULL,
-  response_body JSONB NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  -- 오래된 키는 주기적으로 삭제 (24~72시간 보관)
-  expires_at TIMESTAMPTZ DEFAULT NOW() + INTERVAL '24 hours'
+  user_id UUID NOT NULL,
+  key VARCHAR(255) NOT NULL,
+  request_hash CHAR(64) NOT NULL,
+  resource_id UUID,            -- 처리 중인 결제 행. 도중에 죽은 요청을 이어갈 때 쓴다
+  status_code INTEGER,
+  response_body JSONB,         -- NULL이면 아직 처리 중
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '24 hours',
+  PRIMARY KEY (user_id, key)
 );
 
 CREATE INDEX idx_idempotency_expires ON idempotency_keys(expires_at);
+
+-- 주문 하나에 진행 중이거나 성공한 결제는 하나만
+CREATE UNIQUE INDEX uq_payments_active_order ON payments(order_id) WHERE status <> 'failed';
+
+-- 만료 처리는 이 정리 작업 하나에만 맡긴다 (24~72시간 보관). 처리 중인 키는 지우지 않는다
+DELETE FROM idempotency_keys WHERE expires_at < NOW() AND response_body IS NOT NULL;
 ```
+
+> PostgreSQL 19부터는 `INSERT … ON CONFLICT (user_id, key) DO SELECT … RETURNING`으로 선점과 기존 행 조회를 한 문장에 할 수 있다. 18 이하에서는 위처럼 두 문장으로 쓴다.
 
 ## Distributed Locks
 
@@ -154,7 +208,7 @@ CREATE INDEX idx_idempotency_expires ON idempotency_keys(expires_at);
 ### Redis SETNX (단일 Redis 인스턴스)
 
 ```typescript
-import Redis from 'ioredis';
+import { Redis } from 'ioredis';
 
 const redis = new Redis();
 
@@ -168,7 +222,7 @@ class DistributedLock {
     const token = crypto.randomUUID();
     const key = `${this.prefix}${resource}`;
 
-    // SET NX EX — 키가 없을 때만 설정
+    // SET NX PX — 키가 없을 때만 만료 시간과 함께 설정
     const result = await redis.set(key, token, 'PX', ttlMs, 'NX');
 
     return result === 'OK' ? token : null;
@@ -208,23 +262,55 @@ class DistributedLock {
   }
 }
 
-// 사용 예: 동시에 하나의 주문만 처리
+// 사용 예: 제출하지 않고 방치된 주문 취소. 여러 프로세스가 동시에 시도해도 한 번만 처리한다
 const lock = new DistributedLock();
 
-async function processOrder(orderId: string) {
+async function cancelStaleOrder(orderId: string) {
   await lock.withLock(`order:${orderId}`, async () => {
-    const order = await db.query.orders.findFirst({
-      where: eq(orders.id, orderId),
-    });
+    // 락은 TTL이 지나면 작업 중에도 풀린다. 상태 조건을 건 UPDATE로 한 번 더 막는다
+    const [order] = await db.update(orders)
+      .set({ status: 'cancelled' })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'draft')))
+      .returning();
 
-    if (order?.status !== 'pending') return;
+    if (!order) return; // 없는 주문이거나 이미 제출·취소됐다
 
-    await db.update(orders)
-      .set({ status: 'processing' })
-      .where(eq(orders.id, orderId));
-
-    await fulfillOrder(order);
+    await releaseStock(order);
   });
+}
+```
+
+* `withLock`은 락을 못 얻으면 바로 실패한다. 기다려야 하면 재시도 간격과 **대기 상한**을 둔다([caching.md](caching.md#mutex-lock-single-flight)의 `getWithMutex` 참조).
+* 이 예처럼 조건부 UPDATE로 끝나는 일이면 락이 없어도 안전하다. 락은 외부 API처럼 DB 조건으로 막을 수 없는 자원에 쓴다.
+
+### Fencing Token
+
+GC pause나 네트워크 지연으로 락이 만료된 뒤에도 옛 보유자가 쓰기를 시도할 수 있다. 락을 얻을 때마다 커지는 번호를 함께 발급하고, 저장소가 더 작은 번호의 쓰기를 거부하게 한다.
+
+```typescript
+// 락 획득과 번호 발급을 한 스크립트로 묶는다. 따로 하면 만료된 보유자가 더 큰 번호를 받을 수 있다
+const ACQUIRE_WITH_FENCE = `
+  if redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2], "NX") then
+    return redis.call("incr", KEYS[2])
+  end
+  return 0
+`;
+
+async function acquireWithFence(resource: string, ttlMs: number) {
+  const token = crypto.randomUUID(); // 해제는 lock.release(`{${resource}}`, token)
+  // {…}는 Redis Cluster에서 두 키를 같은 슬롯에 두는 hash tag
+  const fence = Number(
+    await redis.eval(ACQUIRE_WITH_FENCE, 2, `lock:{${resource}}`, `fence:{${resource}}`, token, ttlMs)
+  );
+  return fence > 0 ? { token, fence } : null;
+}
+
+async function saveReport(reportId: string, content: string, fence: number) {
+  const [saved] = await db.update(reports)
+    .set({ content, fence })
+    .where(and(eq(reports.id, reportId), lte(reports.fence, fence))) // 더 새로운 보유자가 썼으면 0행
+    .returning({ id: reports.id });
+  if (!saved) throw new ConflictError('Lock was taken over by another process.');
 }
 ```
 
@@ -232,9 +318,11 @@ async function processOrder(orderId: string) {
 
 단일 Redis가 SPOF가 될 수 있으므로, 3~5개의 독립 Redis 인스턴스에 대해 과반수 이상 lock을 획득해야 한다.
 
+`redlock` 패키지는 2022년 5.0.0-beta.2 이후 갱신이 없다. ioredis 5 이상을 지원하는 포크 `@sesamecare-oss/redlock`을 쓴다(`package.json`의 license가 `UNLICENSED`로 적혀 있으니 도입 전에 라이선스를 확인한다).
+
 ```typescript
-import Redlock from 'redlock';
-import Redis from 'ioredis';
+import { Redlock } from '@sesamecare-oss/redlock';
+import { Redis } from 'ioredis';
 
 const redisInstances = [
   new Redis({ host: 'redis-1', port: 6379 }),
@@ -250,18 +338,15 @@ const redlock = new Redlock(redisInstances, {
 });
 
 async function criticalSection(resourceId: string) {
-  const lock = await redlock.acquire([`lock:${resourceId}`], 10000);
-
-  try {
-    // critical section
-    await doWork(resourceId);
-  } finally {
-    await lock.release();
-  }
+  // using()은 작업이 길어지면 TTL을 자동으로 연장하고, 연장에 실패하면 signal을 abort한다
+  await redlock.using([`lock:${resourceId}`], 10000, async (signal) => {
+    // critical section — signal을 넘겨 락을 잃으면 작업을 멈춘다
+    await doWork(resourceId, signal);
+  });
 }
 ```
 
-> **주의**: Martin Kleppmann의 Redlock 비판 — clock drift, GC pause 등으로 lock이 깨질 수 있다. 정말 critical한 경우에는 fencing token과 함께 사용하거나, DB 레벨 lock을 병행하라.
+> **주의**: Martin Kleppmann의 Redlock 비판 — clock drift, GC pause 등으로 lock이 깨질 수 있다. 정말 critical한 경우에는 위 fencing token과 함께 사용하거나, DB 레벨 lock을 병행하라.
 
 ## Leader Election 패턴
 
@@ -269,60 +354,69 @@ async function criticalSection(resourceId: string) {
 
 ### Redis 기반 Leader Election
 
+* 리더가 아닌 인스턴스는 **계속 재시도**해야 리더가 죽었을 때 이어받는다.
+* 갱신에 실패한 리더는 **하던 작업을 멈춰야** 한다. 멈추지 않으면 새 리더와 동시에 일한다.
+
 ```typescript
+import { setTimeout as sleep } from 'node:timers/promises';
+
 class LeaderElection {
   private readonly key: string;
-  private readonly instanceId: string;
-  private readonly ttlMs: number;
-  private renewInterval: NodeJS.Timeout | null = null;
+  private readonly instanceId = crypto.randomUUID();
 
-  constructor(key: string, ttlMs: number = 30000) {
+  constructor(key: string, private readonly ttlMs: number = 30000) {
     this.key = `leader:${key}`;
-    this.instanceId = crypto.randomUUID();
-    this.ttlMs = ttlMs;
   }
 
-  async tryBecomeLeader(): Promise<boolean> {
-    const result = await redis.set(
-      this.key,
-      this.instanceId,
-      'PX', this.ttlMs,
-      'NX'
-    );
-    return result === 'OK';
-  }
+  // stop이 abort될 때까지 리더가 되기를 시도하고, 리더인 동안 onLeader를 실행한다.
+  // onLeader는 signal이 abort될 때까지 도는 루프여야 한다 — 돌아오면 리더를 내려놓고 다시 선출한다
+  async run(onLeader: (signal: AbortSignal) => Promise<void>, stop: AbortSignal): Promise<void> {
+    while (!stop.aborted) {
+      const result = await redis
+        .set(this.key, this.instanceId, 'PX', this.ttlMs, 'NX')
+        .catch(() => null);
+      if (result === 'OK') await this.lead(onLeader, stop);
 
-  async startLeaderLoop(onLeader: () => Promise<void>) {
-    const isLeader = await this.tryBecomeLeader();
-
-    if (isLeader) {
-      // TTL의 1/3 간격으로 갱신
-      this.renewInterval = setInterval(async () => {
-        const script = `
-          if redis.call("get", KEYS[1]) == ARGV[1] then
-            return redis.call("pexpire", KEYS[1], ARGV[2])
-          else
-            return 0
-          end
-        `;
-        const renewed = await redis.eval(
-          script, 1, this.key, this.instanceId, this.ttlMs
-        );
-        if (!renewed) {
-          clearInterval(this.renewInterval!);
-        }
-      }, this.ttlMs / 3);
-
-      await onLeader();
+      await sleep(this.ttlMs / 3, undefined, { signal: stop }).catch(() => {});
     }
   }
 
-  async resign() {
-    if (this.renewInterval) clearInterval(this.renewInterval);
+  private async lead(onLeader: (signal: AbortSignal) => Promise<void>, stop: AbortSignal) {
+    const lost = new AbortController();
+
+    // TTL의 1/3 간격으로 갱신. 실패하거나 응답이 없으면 키가 만료되기 전에 스스로 물러난다
+    const timer = setInterval(async () => {
+      const timeout = sleep(this.ttlMs / 4, false);
+      const renewed = await Promise.race([this.renew(), timeout]).catch(() => false);
+      if (!renewed) lost.abort();
+    }, this.ttlMs / 3);
+
+    try {
+      await onLeader(AbortSignal.any([stop, lost.signal]));
+    } catch (err) {
+      console.error('Leader task failed:', err);
+    } finally {
+      clearInterval(timer);
+      await this.resign().catch(() => {}); // 실패해도 TTL이 지나면 풀린다
+    }
+  }
+
+  private async renew(): Promise<boolean> {
+    const script = `
+      if redis.call("get", KEYS[1]) == ARGV[1] then
+        return redis.call("pexpire", KEYS[1], ARGV[2])
+      end
+      return 0
+    `;
+    return (await redis.eval(script, 1, this.key, this.instanceId, this.ttlMs)) === 1;
+  }
+
+  private async resign(): Promise<void> {
     const script = `
       if redis.call("get", KEYS[1]) == ARGV[1] then
         return redis.call("del", KEYS[1])
       end
+      return 0
     `;
     await redis.eval(script, 1, this.key, this.instanceId);
   }
@@ -330,15 +424,24 @@ class LeaderElection {
 
 // 사용: 하나의 인스턴스만 cron 실행
 const election = new LeaderElection('cron-scheduler');
+const shutdown = new AbortController();
 
-election.startLeaderLoop(async () => {
+const leaderLoop = election.run(async (signal) => {
   console.log('I am the leader, running scheduled tasks');
-  await runScheduledTasks();
-});
+  while (!signal.aborted) {
+    await runScheduledTasks(signal);
+    await sleep(60_000, undefined, { signal }).catch(() => {});
+  }
+}, shutdown.signal);
 
-// Graceful shutdown 시
-process.on('SIGTERM', () => election.resign());
+// Graceful shutdown 시 — 작업을 멈추고 리더 키를 돌려준다. Redis 연결은 이 뒤에 닫는다
+process.on('SIGTERM', async () => {
+  shutdown.abort();
+  await leaderLoop;
+});
 ```
+
+> 리더가 바뀌는 순간 두 인스턴스가 잠깐 겹칠 수 있다. 작업은 멱등하게 짠다. 정해진 시각에 한 번 실행하는 일이면 리더 선출 대신 BullMQ의 [`upsertJobScheduler`](message-queues.md#반복-작업-cron)로 충분하다.
 
 ## 실무 가이드라인
 

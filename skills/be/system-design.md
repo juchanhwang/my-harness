@@ -146,7 +146,7 @@ ring.addNode('cache-1');
 ring.addNode('cache-2');
 ring.addNode('cache-3');
 
-const node = ring.getNode('user:123'); // → 'cache-2'
+const node = ring.getNode('user:123'); // → 'cache-1' (같은 키는 항상 같은 노드)
 ```
 
 ## Database Partitioning / Sharding
@@ -183,17 +183,23 @@ Shard Key 선택 기준:
 
 ```sql
 -- Range partitioning (날짜 기반)
+-- PK·UNIQUE에는 파티션 키가 들어가야 한다. id UUID PRIMARY KEY만 쓰면 테이블 생성이 실패한다
 CREATE TABLE orders (
-  id UUID PRIMARY KEY,
+  id UUID NOT NULL,
   user_id UUID NOT NULL,
   created_at TIMESTAMPTZ NOT NULL,
-  total_amount DECIMAL(12,2)
+  total_amount DECIMAL(12,2),
+  PRIMARY KEY (id, created_at)
 ) PARTITION BY RANGE (created_at);
 
 CREATE TABLE orders_2024_q1 PARTITION OF orders
   FOR VALUES FROM ('2024-01-01') TO ('2024-04-01');
 CREATE TABLE orders_2024_q2 PARTITION OF orders
   FOR VALUES FROM ('2024-04-01') TO ('2024-07-01');
+
+-- 맞는 파티션이 없는 날짜의 INSERT는 실패한다. 다음 기간 파티션을 미리 만드는 작업을 예약하고,
+-- DEFAULT 파티션에 행이 쌓이는지 감시한다
+CREATE TABLE orders_default PARTITION OF orders DEFAULT;
 
 -- Hash partitioning (균등 분배)
 CREATE TABLE events (
@@ -225,8 +231,8 @@ CREATE TABLE events_3 PARTITION OF events FOR VALUES WITH (MODULUS 4, REMAINDER 
 // next.config.js
 module.exports = {
   images: {
-    domains: ['cdn.example.com'],
-    loader: 'custom',
+    // images.domains는 Next.js 14부터 deprecated. 프로토콜과 경로까지 좁혀서 허용한다
+    remotePatterns: [{ protocol: 'https', hostname: 'cdn.example.com', pathname: '/images/**' }],
   },
   headers: async () => [
     {
@@ -250,6 +256,11 @@ module.exports = {
 > **Rate Limiting SSOT (infra)**: 이 섹션은 **인프라 레벨 rate limit** (Nginx `limit_req`, API Gateway, Cloudflare 등 네트워크 경계에서의 제한)을 다룬다. 애플리케이션 레벨(`@fastify/rate-limit`, 라우트/사용자 단위 제한)은 [security.md](security.md#4-rate-limiting)에서 다룬다.
 
 ```nginx
+# http 블록에 둔다 (server 밖). 정의가 없으면 limit_req zone=api에서 nginx가 시작하지 않는다
+# 클라이언트 IP별 초당 10건, 상태 저장용 공유 메모리 10MB
+# CDN·LB 뒤라면 $binary_remote_addr가 앞단 IP이므로 realip 모듈(set_real_ip_from, real_ip_header)로 실제 IP를 먼저 복원한다
+limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+
 upstream api_servers {
     least_conn;
     server api-1:3000 weight=3;
@@ -284,6 +295,7 @@ server {
 
         # Rate limiting
         limit_req zone=api burst=20 nodelay;
+        limit_req_status 429; # 기본값은 503
     }
 }
 ```
@@ -311,40 +323,51 @@ Architecture:
                        └─────────┘        └──────────┘
 
 Key Decisions:
-1. ID 생성: Snowflake ID → base62 인코딩
+1. 코드 생성: CSPRNG로 뽑은 base62 7자 + UNIQUE 충돌 시 재시도
+   (Snowflake ID는 base62로 11자가 되고, 시간순이라 다음 코드를 추측할 수 있어 "예측 불가" 요구와 맞지 않는다)
 2. 캐시: 인기 URL은 Redis 캐시 (cache-aside, TTL 24h)
 3. 301 vs 302: 클릭 통계 필요 → 302 (매번 서버 경유)
 4. DB: PostgreSQL (UNIQUE constraint on short_code)
 ```
 
 ```typescript
+import { randomInt } from 'node:crypto';
+
 // URL Shortener 핵심 로직
 class UrlShortener {
   private readonly BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
-  private toBase62(num: bigint): string {
-    let result = '';
-    while (num > 0n) {
-      result = this.BASE62[Number(num % 62n)] + result;
-      num = num / 62n;
-    }
-    return result.padStart(7, '0');
+  private generateCode(length = 7): string {
+    return Array.from({ length }, () => this.BASE62[randomInt(62)]).join('');
   }
 
+  // originalUrl은 route 스키마에서 http/https만 통과시킨다
   async shorten(originalUrl: string): Promise<string> {
-    const id = snowflake.generate(); // Snowflake ID
-    const shortCode = this.toBase62(BigInt(id));
-
-    await db.insert(urls).values({
-      shortCode,
-      originalUrl,
-      createdAt: new Date(),
-    });
-
-    return `https://short.ly/${shortCode}`;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const [row] = await db
+        .insert(urls)
+        .values({ shortCode: this.generateCode(), originalUrl })
+        .onConflictDoNothing({ target: urls.shortCode })
+        .returning({ shortCode: urls.shortCode });
+      if (row) return `https://short.example/${row.shortCode}`;
+      // 0행이면 이미 있는 코드 → 다시 뽑는다
+    }
+    throw new Error('Failed to allocate a unique short code');
   }
 
   async resolve(shortCode: string): Promise<string | null> {
+    const originalUrl = await this.findOriginalUrl(shortCode);
+    if (originalUrl) {
+      // 캐시 hit에서도 집계한다. 집계가 실패해도 리다이렉트는 막지 않는다
+      // 클릭이 아주 많으면 job 대신 Redis INCR로 모았다가 주기적으로 DB에 반영한다
+      clickQueue
+        .add('increment', { shortCode }, { removeOnComplete: true })
+        .catch((err: unknown) => logger.warn({ err, shortCode }, 'Click tracking failed'));
+    }
+    return originalUrl;
+  }
+
+  private async findOriginalUrl(shortCode: string): Promise<string | null> {
     // Cache-aside
     const cached = await redis.get(`url:${shortCode}`);
     if (cached) return cached;
@@ -352,14 +375,10 @@ class UrlShortener {
     const url = await db.query.urls.findFirst({
       where: eq(urls.shortCode, shortCode),
     });
+    if (!url) return null;
 
-    if (url) {
-      await redis.setex(`url:${shortCode}`, 86400, url.originalUrl);
-      // 비동기로 클릭 수 증가
-      await clickQueue.add('increment', { shortCode });
-    }
-
-    return url?.originalUrl ?? null;
+    await redis.set(`url:${shortCode}`, url.originalUrl, 'EX', 86400);
+    return url.originalUrl;
   }
 }
 ```
@@ -423,6 +442,6 @@ Key Decisions:
 ## Related
 
 - [architecture.md](architecture.md) — 애플리케이션 레벨 구조
-- [distributed-systems.md](distributed-systems.md) — Consensus·Service Discovery
-- [microservices.md](microservices.md) — 서비스 분해·API Gateway
-- [deployment.md](deployment.md) — 배포·환경 분리·스케일링
+- [distributed-systems.md](distributed-systems.md) — Consensus·멱등성·분산 락
+- [microservices.md](microservices.md) — 서비스 분해·API Gateway·Service Discovery
+- [deployment.md](deployment.md) — 무중단 배포·롤백·Docker

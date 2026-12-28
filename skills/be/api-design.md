@@ -63,7 +63,7 @@ REST API는 **리소스(명사)**를 중심으로 설계한다. 동사가 아닌
   403 Forbidden       — 인가 실패 (권한 없음)
   404 Not Found       — 리소스 없음
   409 Conflict        — 충돌 (중복 생성, 버전 충돌)
-  422 Unprocessable   — 문법은 맞지만 의미상 처리 불가
+  422 Unprocessable   — 형식은 맞지만 업무 규칙상 처리 불가
   429 Too Many Requests — Rate limit 초과
 
 5xx: 서버 에러
@@ -96,27 +96,29 @@ interface ProblemDetails {
 ```json
 {
   "type": "https://api.example.com/problems/validation-error",
-  "title": "Validation failed",
-  "status": 422,
+  "title": "Request validation failed",
+  "status": 400,
   "detail": "One or more fields failed validation.",
-  "instance": "/errors/2026-04-09T10:15:30Z",
+  "instance": "/errors/0b7f2c1e-5a5e-4c1f-9d0a-1f6f3f1f8a10",
   "errors": [
     { "field": "email", "message": "must be a valid email address" },
-    { "field": "password", "message": "must be at least 8 characters" }
+    { "field": "password", "message": "must be at least 15 characters" }
   ]
 }
 ```
 
+형식 검증(필수 필드, 타입, 길이) 실패는 400이다. 422는 형식은 맞지만 업무 규칙을 어긴 요청(재고 부족, 잔액 부족)에 쓴다. 둘을 섞으면 클라이언트가 "입력을 고칠 것"과 "지금은 할 수 없는 것"을 구분하지 못한다.
+
 ### 원칙
 
 * **type URI는 문제 유형을 식별** — 같은 종류의 에러는 같은 type을 사용
-* **title은 사람이 읽을 수 있게** — 하지만 짧게
-* **status는 HTTP status code와 일치** — Content-Type header와도 같은 값
+* **title은 사람이 읽을 수 있게, 짧고 고정된 문구로** — 같은 `type`이면 `title`도 같다. ID·수량처럼 바뀌는 값은 `detail`에 넣는다 ([RFC 9457 §3.1.3](https://www.rfc-editor.org/rfc/rfc9457.html#section-3.1.3))
+* **status는 실제 HTTP status code와 일치**
 * **extension members로 도메인 정보 추가** — `errors`, `currentBalance` 등
 * **클라이언트가 프로그래밍적으로 처리 가능하게** — `type` 기반으로 분기
 
-> **Custom Error Class 계층**(AppError → ProblemDetailsError → NotFoundError 등)은 [error-handling.md](error-handling.md#2-custom-error-classes-설계)에 정식 정의가 있다.
-> **Fastify error class 통합**(`setErrorHandler`로 ProblemDetails 직렬화, validation error 변환)은 [fastify/api-design.md](fastify/api-design.md#problem-details-error-class-통합)와 [fastify/error-handling.md](fastify/error-handling.md)에 정식 정의가 있다.
+> **Custom Error Class 계층**(AppError → NotFoundError, ConflictError 등)은 [error-handling.md](error-handling.md#2-custom-error-classes-설계)에 정식 정의가 있다.
+> **Fastify 통합**(handler에서 throw, `setErrorHandler`로 직렬화, validation error 변환)은 [fastify/api-design.md](fastify/api-design.md#problem-details-error-class-통합)와 [fastify/error-handling.md](fastify/error-handling.md)에 정식 정의가 있다.
 
 ## 4. Versioning 전략
 

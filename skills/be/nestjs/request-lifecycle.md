@@ -1,6 +1,6 @@
 # NestJS Request Lifecycle
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 미들웨어 체인 개념(onion model)은 [../architecture.md](../architecture.md)에, 구조화 로깅/tracing은 [../observability.md](../observability.md)에 정식 정의가 있다.
 
 ## 목차
@@ -115,36 +115,32 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import type { Request } from 'express';
+import { Reflector } from '@nestjs/core';
+import { IS_PUBLIC_KEY, type AuthRequest } from '../auth/auth-user';
+import { TokenService } from '../auth/token.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly tokens: TokenService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
-    const token = this.extractToken(request);
-    if (!token) {
-      throw new UnauthorizedException('Missing Bearer token');
-    }
+    // 전역으로 등록하므로 로그인·헬스체크 같은 공개 라우트는 @Public()으로 통과시킨다
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC_KEY, targets)) return true;
 
-    try {
-      const payload = await this.jwt.verifyAsync(token);
-      (request as Request & { user: unknown }).user = payload;
-      return true;
-    } catch {
-      throw new UnauthorizedException('Invalid token');
-    }
-  }
-
-  private extractToken(req: Request): string | undefined {
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ')) return undefined;
-    return header.slice('Bearer '.length);
+    const request = context.switchToHttp().getRequest<AuthRequest>();
+    const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    if (!token) throw new UnauthorizedException();
+    request.user = await this.tokens.verifyAccess(token); // { id: payload.sub, role }
+    return true;
   }
 }
 ```
+
+JWT payload를 그대로 `request.user`에 넣지 않는다. 표준 claim은 `sub`라 `user.id`가 `undefined`가 된다. `TokenService`, `RolesGuard`, `@Public()`을 포함한 전체 구현은 [./security.md](./security.md)에 있다.
 
 **언제 Guard를 쓸까**: 인증/인가 (`JwtAuthGuard`, `RolesGuard`), feature flag, IP allowlist 등 **"통과/차단"** 이분법 결정. 데이터 변환이나 응답 후처리는 Interceptor의 역할.
 
@@ -170,17 +166,19 @@ export class TimingInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const start = performance.now();
     const request = context.switchToHttp().getRequest<{ method: string; url: string }>();
+    const [path] = request.url.split('?'); // 쿼리스트링에는 토큰·이메일이 들어올 수 있다
 
     return next.handle().pipe(
       tap({
         next: () => {
           const elapsed = performance.now() - start;
-          this.logger.log(`${request.method} ${request.url} — ${elapsed.toFixed(2)}ms`);
+          this.logger.log(`${request.method} ${path} — ${elapsed.toFixed(2)}ms`);
         },
-        error: (err) => {
+        error: (err: unknown) => {
           const elapsed = performance.now() - start;
+          // DB 오류의 message에는 바인딩 값이 들어 있어 이름만 남긴다. 자세한 기록은 filter가 한다
           this.logger.warn(
-            `${request.method} ${request.url} failed after ${elapsed.toFixed(2)}ms: ${err instanceof Error ? err.message : 'unknown'}`,
+            `${request.method} ${path} failed after ${elapsed.toFixed(2)}ms: ${err instanceof Error ? err.name : 'unknown'}`,
           );
         },
       }),
@@ -190,7 +188,7 @@ export class TimingInterceptor implements NestInterceptor {
 ```
 
 **Interceptor 용도**:
-- Request/Response 변환 (`map`, `@ClassSerializerInterceptor`)
+- Request/Response 변환 (`map`, `ClassSerializerInterceptor`)
 - Cross-cutting 로깅/메트릭/tracing
 - Timeout (`timeout` operator)
 - Cache 조회
@@ -246,40 +244,11 @@ export class TrimPipe implements PipeTransform<string, string> {
 
 ## Exception Filters
 
-**모든 uncaught exception**을 catch 해서 응답으로 변환한다. 자세한 구현은 [./error-handling.md](./error-handling.md)에서 다룬다.
+**모든 uncaught exception**을 catch 해서 응답으로 변환한다. 전역 filter는 [./error-handling.md](./error-handling.md#problem-details-filter)의 `ProblemDetailsFilter` 하나를 쓴다. `@Catch()` filter를 직접 만들면 다음을 빠뜨리기 쉽다:
 
-```typescript
-// src/common/filters/all-exceptions.filter.ts
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
-import type { Request, Response } from 'express';
-
-@Catch()
-export class AllExceptionsFilter implements ExceptionFilter {
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const ctx = host.switchToHttp();
-    const response = ctx.getResponse<Response>();
-    const request = ctx.getRequest<Request>();
-
-    const status =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
-
-    response.status(status).json({
-      type: 'about:blank',
-      title: exception instanceof HttpException ? exception.message : 'Internal Server Error',
-      status,
-      instance: request.url,
-    });
-  }
-}
-```
+- **5xx 로그**: filter가 예외를 받아 응답으로 바꾸면 Nest의 기본 오류 로그도 남지 않는다. 원래 예외를 로그와 Sentry에 남기고, 응답에는 일반 문구만 넣는다.
+- **`HttpException`이 아닌 4xx**: body 크기 초과(413)는 11의 Express adapter에서 `HttpException`이 아닌 오류로 온다. `instanceof HttpException`만 검사하면 500이 된다(12는 413으로 변환한다).
+- **`instance`의 쿼리스트링**: `request.url`에는 토큰이 들어 있을 수 있다. `?` 앞까지만 쓴다.
 
 > **공식 경고 (두 가지)**:
 > 1. *"Filters are the only component that do not resolve global first. Instead, filters resolve from the lowest level possible."* — Guards/Interceptors/Pipes와 정반대.
@@ -341,10 +310,10 @@ const app = await NestFactory.create(AppModule);
 app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 app.useGlobalInterceptors(new TimingInterceptor());
 app.useGlobalGuards(new JwtAuthGuard(/* ... */)); // 생성자 인자 직접 전달
-app.useGlobalFilters(new AllExceptionsFilter());
+app.useGlobalFilters(new AllExceptionsFilter(app.get(HttpAdapterHost)));
 ```
 
-**문제**: 해당 컴포넌트에 **DI 주입이 불가**하다. JwtService, ConfigService 등을 주입하려면 아래 방식을 사용해야 한다.
+**문제**: 해당 컴포넌트에 **DI 주입이 불가**하다. TokenService, ConfigService 등을 주입하려면 아래 방식을 사용해야 한다.
 
 ### 2. `APP_*` 토큰으로 provider 등록 (DI 가능 — 권장)
 
@@ -355,11 +324,19 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 
 @Module({
+  imports: [AuthModule, ThrottlerModule.forRoot(THROTTLERS)], // ./security.md
   providers: [
-    { provide: APP_PIPE, useClass: ValidationPipe },
+    {
+      provide: APP_PIPE,
+      useFactory: () =>
+        new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    },
+    // 같은 토큰은 등록한 순서대로 실행된다
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_INTERCEPTOR, useClass: TimingInterceptor },
-    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })
 export class AppModule {}
@@ -367,15 +344,9 @@ export class AppModule {}
 
 이 방법으로 등록하면 해당 컴포넌트가 모듈의 다른 provider를 `constructor`로 주입받을 수 있다. **프로덕션에서는 이 방식이 기본**이다.
 
-> **`ValidationPipe`의 옵션은 어떻게 넘기나?** useFactory로 인스턴스 생성:
+> **`ValidationPipe`를 `useClass`로 등록하지 않는다.** 옵션을 넘길 수 없어 `whitelist`가 꺼진 기본값으로 동작하고, DTO에 없는 필드(`isAdmin` 등)가 그대로 통과한다. 위처럼 `useFactory`로 인스턴스를 만든다.
 >
-> ```typescript
-> {
->   provide: APP_PIPE,
->   useFactory: () =>
->     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-> }
-> ```
+> **전역 guard에는 공개 라우트 예외가 필요하다.** `@Public()`이 없으면 로그인과 `/health/live`도 401이 된다([./security.md](./security.md#전역-jwtauthguard와-rolesguard)).
 
 ## 각 컴포넌트 선택 가이드
 
@@ -388,14 +359,27 @@ export class AppModule {}
 | 예외 → HTTP 응답 매핑, 전역 에러 로깅, Sentry 전송 | **Exception Filter** |
 | Query 필터링, Pagination 적용 | **Pipe** (custom `PaginationPipe`) 또는 DTO |
 | Response 헤더 추가 (단순) | `@Header` decorator 또는 **Interceptor** |
-| 캐시 lookup/set | **Interceptor** (`@CacheInterceptor`) |
+| 캐시 lookup/set | **Interceptor** (`@UseInterceptors(CacheInterceptor)`) — 사용자별 응답이면 아래 주의 |
+
+> **`CacheInterceptor`의 기본 키는 요청 URL뿐이다.** 로그인한 사용자마다 다른 응답(`GET /orders`)에 그대로 붙이면 먼저 요청한 사용자의 데이터가 다음 사용자에게 나간다. `trackBy()`를 재정의해 키에 사용자 ID를 넣는다:
+>
+> ```typescript
+> @Injectable()
+> export class UserCacheInterceptor extends CacheInterceptor {
+>   protected override trackBy(context: ExecutionContext): string | undefined {
+>     const url = super.trackBy(context);
+>     const { user } = context.switchToHttp().getRequest<AuthRequest>();
+>     return url && user ? `${user.id}:${url}` : undefined; // undefined면 캐시하지 않는다
+>   }
+> }
+> ```
 
 ## 안티패턴
 
 ### 1. Middleware로 인증 처리
 
 ```typescript
-// ❌ 에러가 일어나도 ExceptionFilter가 잡지 못한다
+// ❌ 직접 응답하면 ExceptionFilter를 거치지 않아 에러 형식과 로그가 달라진다
 app.use((req, res, next) => {
   if (!req.headers.authorization) {
     res.status(401).json({ error: 'Unauthorized' }); // 직접 response
@@ -410,8 +394,8 @@ app.use((req, res, next) => {
 ### 2. Global component를 `main.ts`에서 등록하면서 DI를 기대
 
 ```typescript
-// ❌ ConfigService가 주입되지 않음
-app.useGlobalGuards(new JwtAuthGuard(undefined as unknown as JwtService));
+// ❌ TokenService가 주입되지 않음
+app.useGlobalGuards(new JwtAuthGuard(new Reflector(), undefined as unknown as TokenService));
 ```
 
 `APP_GUARD` provider 방식을 쓰거나, `useFactory`로 module 내부에서 생성하라.
@@ -459,6 +443,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 ## Related
 
 - [./controllers.md](./controllers.md) — `@UseGuards`, `@UseInterceptors`, `@UsePipes` 적용 위치
+- [./security.md](./security.md) — `JwtAuthGuard`, `RolesGuard`, `@Public()` 정식 구현과 전역 등록 순서
 - [./validation.md](./validation.md) — `ValidationPipe` 상세 옵션
 - [./error-handling.md](./error-handling.md) — `ExceptionFilter` 구현 및 RFC 9457
 - [./observability.md](./observability.md) — Interceptor 기반 logging/tracing

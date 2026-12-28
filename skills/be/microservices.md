@@ -122,7 +122,8 @@ gateway.addHook('onRequest', async (request) => {
   await checkRateLimit(request);
 });
 
-gateway.listen({ port: 8080 });
+// Fastify 기본 host는 localhost라서, 지정하지 않으면 컨테이너 밖에서 접속할 수 없다
+await gateway.listen({ port: 8080, host: '0.0.0.0' });
 ```
 
 ## Service Discovery
@@ -166,11 +167,15 @@ spec:
 ### Sync (동기)
 
 ```typescript
-// HTTP (REST)
-const order = await fetch('http://order-service:3001/orders/123');
+// HTTP (REST): timeout과 상태 코드 확인은 필수. fetch는 4xx·5xx에서 reject하지 않는다
+const res = await fetch('http://order-service:3001/orders/123', {
+  signal: AbortSignal.timeout(3000),
+});
+if (!res.ok) throw new Error(`order-service responded ${res.status}`);
+const order = await res.json();
 
-// gRPC (성능 중요 시)
-const order = await orderClient.getOrder({ id: '123' });
+// gRPC (성능 중요 시): deadline을 준다
+const grpcOrder = await orderClient.getOrder({ id: '123' }, { deadline: Date.now() + 3000 });
 ```
 
 ### Async (비동기)
@@ -179,9 +184,11 @@ const order = await orderClient.getOrder({ id: '123' });
 // Event-based (이벤트 발행 → 구독자가 처리)
 await eventBus.publish('order.created', { orderId: '123', amount: 50000 });
 
-// Message Queue (작업 위임)
-await queue.add('process-payment', { orderId: '123', amount: 50000 });
+// Message Queue (작업 위임). 결제 금액은 worker가 주문에서 다시 계산한다
+await queue.add('process-payment', { orderId: '123' });
 ```
+
+> DB 변경과 함께 나가야 하는 이벤트는 커밋 뒤에 바로 `publish`하지 않는다. 그 사이에 프로세스가 죽으면 이벤트가 사라진다. 같은 트랜잭션에서 outbox 테이블에 쓰고 relay가 발행한다 → [message-queues.md](message-queues.md#outbox-pattern-transactional-outbox).
 
 ### 선택 기준
 
@@ -216,13 +223,12 @@ const user = await userServiceClient.getUser(userId);
 
 // ✅ 이벤트로 로컬 복사본 유지
 eventBus.subscribe('user.updated', async (event) => {
-  await db.insert(userProjections).values({
-    userId: event.data.id,
-    name: event.data.name,
-    email: event.data.email,
-  }).onConflictDoUpdate({
+  const { id, name, email, version } = event.data;
+  await db.insert(userProjections).values({ userId: id, name, email, version }).onConflictDoUpdate({
     target: userProjections.userId,
-    set: { name: event.data.name, email: event.data.email },
+    set: { name, email, version },
+    // 이벤트는 중복되거나 순서가 바뀌어 올 수 있다. 더 새로운 version일 때만 덮어쓴다
+    setWhere: lt(userProjections.version, version),
   });
 });
 ```
@@ -252,25 +258,33 @@ Phase N: 모놀리스 제거
 ```
 
 ```typescript
-// Proxy에서 feature flag로 트래픽 분배
-gateway.addHook('onRequest', async (request, reply) => {
-  const path = request.url;
+// Proxy에서 feature flag로 트래픽 분배 (@fastify/http-proxy)
+import type { FastifyRequest } from 'fastify';
 
-  if (path.startsWith('/api/orders')) {
-    const useNewService = await featureFlag.isEnabled('orders-microservice');
-    if (useNewService) {
-      // 새 서비스로 라우팅
-      return proxy.web(request.raw, reply.raw, {
-        target: 'http://order-service:3001',
-      });
-    }
-    // 레거시 모놀리스로 라우팅
-    return proxy.web(request.raw, reply.raw, {
-      target: 'http://monolith:3000',
-    });
-  }
+declare module 'fastify' {
+  interface FastifyRequest { ordersUpstream: string }
+}
+
+const LEGACY_URL = 'http://monolith:3000';
+const ORDER_SERVICE_URL = 'http://order-service:3001';
+gateway.decorateRequest('ordersUpstream', LEGACY_URL);
+
+await gateway.register(httpProxy, {
+  upstream: '', // 요청마다 getUpstream으로 정한다
+  prefix: '/api/orders',
+  rewritePrefix: '/api/orders', // 새 서비스가 모놀리스와 같은 경로를 그대로 받는다
+  preHandler: async (request) => {
+    // 사용자 ID를 넘겨야 같은 사용자가 요청마다 다른 쪽으로 가지 않는다
+    const useNewService = await featureFlags.isEnabled('orders-microservice', request.user.sub);
+    request.ordersUpstream = useNewService ? ORDER_SERVICE_URL : LEGACY_URL;
+  },
+  replyOptions: {
+    getUpstream: (request) => (request as FastifyRequest).ordersUpstream,
+  },
 });
 ```
+
+> `onRequest` 훅에서 `http-proxy`의 `proxy.web(request.raw, reply.raw)`를 직접 부르지 않는다. Fastify는 응답이 넘어간 것을 몰라서 라우팅을 계속하고, 업스트림 응답 대신 404가 나간다.
 
 ### 마이그레이션 단계
 
@@ -295,7 +309,8 @@ gateway.addHook('onRequest', async (request, reply) => {
 
 ## Related
 
-- [distributed-systems.md](distributed-systems.md) — Consensus·Service Discovery·Saga
-- [system-design.md](system-design.md) — API Gateway·Load Balancer·Reverse Proxy
+- [distributed-systems.md](distributed-systems.md) — Consensus·멱등성·분산 락
+- [message-queues.md](message-queues.md) — Saga·Outbox·Dead Letter Queue
+- [system-design.md](system-design.md) — Load Balancer·Reverse Proxy·파티셔닝
 - [observability.md](observability.md) — 분산 추적·서비스 간 로깅
 - [resilience.md](resilience.md) — 서비스 간 timeout·Circuit Breaker

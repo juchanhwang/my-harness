@@ -1,7 +1,8 @@
 # NestJS Architecture
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 아키텍처 원칙(Layered, Service Layer, Event-Driven, Monorepo 구조)은 [../architecture.md](../architecture.md)를 참조하라.
+> 예시는 CommonJS 프로젝트 기준이다. 12도 CommonJS를 그대로 지원하므로 기존 프로젝트를 ESM으로 바꿀 필요는 없다. ESM 프로젝트(`"type": "module"`)라면 상대 import에 확장자를 붙이고(`./cats.service.js`) `main.ts`에서 `await bootstrap()`을 쓴다.
 
 ## 목차
 
@@ -92,15 +93,17 @@ DB 연결, Logger, Config 등 앱 전역 인프라. **루트 모듈에서 한 �
 // src/core/core.module.ts
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { LoggerModule } from 'nestjs-pino';
+import { LoggerModule } from './logger/logger.module'; // nestjs-pino 설정과 redact를 담은 모듈
 
 @Global()
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), LoggerModule.forRoot()],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), LoggerModule],
   exports: [ConfigModule, LoggerModule],
 })
 export class CoreModule {}
 ```
+
+> `nestjs-pino`의 `LoggerModule.forRoot()`를 옵션 없이 쓰지 않는다. 기본 설정은 요청마다 `authorization`과 `cookie` 헤더 원문을 로그에 남긴다. redact를 포함한 `logger.module.ts`는 [./observability.md](./observability.md#민감정보-redact)에 있다.
 
 > 공식 문서 인용: *"Global modules should be registered **only once**, generally by the root or core module."*
 
@@ -122,8 +125,8 @@ export class CoreModule {}
 
 ```typescript
 // src/modules/redis/redis.module.ts
-import { DynamicModule, Module, Provider } from '@nestjs/common';
-import Redis from 'ioredis';
+import { DynamicModule, FactoryProvider, Module, Provider } from '@nestjs/common';
+import { Redis } from 'ioredis';
 
 export interface RedisModuleOptions {
   host: string;
@@ -132,8 +135,9 @@ export interface RedisModuleOptions {
 }
 
 export interface RedisModuleAsyncOptions {
-  useFactory: (...args: unknown[]) => Promise<RedisModuleOptions> | RedisModuleOptions;
-  inject?: unknown[];
+  // unknown[]로 받으면 (config: ConfigService) => ... 를 넘길 수 없다
+  useFactory: FactoryProvider<RedisModuleOptions>['useFactory'];
+  inject?: FactoryProvider['inject'];
 }
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
@@ -209,7 +213,7 @@ export class AppModule {}
 
 ## ConfigurableModuleBuilder
 
-NestJS 10에서 도입되어 11에서 안정화된 `ConfigurableModuleBuilder`는 위의 boilerplate를 자동 생성해 준다. 공식 문서가 권장하는 최신 방식이다.
+NestJS 9부터 있는 `ConfigurableModuleBuilder`는 위의 boilerplate를 자동 생성해 준다. 공식 문서가 권장하는 최신 방식이다.
 
 ```typescript
 // src/modules/redis/redis.module-definition.ts
@@ -234,11 +238,11 @@ export const { ConfigurableModuleClass, MODULE_OPTIONS_TOKEN } =
 ```typescript
 // src/modules/redis/redis.module.ts
 import { Module } from '@nestjs/common';
-import Redis from 'ioredis';
+import { Redis } from 'ioredis';
 import {
   ConfigurableModuleClass,
   MODULE_OPTIONS_TOKEN,
-  RedisModuleOptions,
+  type RedisModuleOptions,
 } from './redis.module-definition';
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
@@ -321,17 +325,19 @@ src/
 │   └── health/
 │       └── health.module.ts         # @nestjs/terminus
 ├── common/                          # 순수 공용 유틸 (Shared)
+│   ├── auth/                        # AuthUser, 토큰 검증, @Public·@Roles·@CurrentUser
 │   ├── decorators/
 │   ├── filters/                     # global exception filter
 │   ├── interceptors/                # timeout, transform
 │   ├── pipes/
-│   └── guards/
+│   └── guards/                      # JwtAuthGuard, RolesGuard
 ├── modules/                         # feature modules
 │   ├── auth/
 │   │   ├── auth.module.ts
 │   │   ├── auth.controller.ts
 │   │   ├── auth.service.ts
-│   │   ├── strategies/
+│   │   ├── auth-sessions.repository.ts  # refresh 회전·폐기
+│   │   ├── strategies/              # Passport를 쓸 때만
 │   │   └── dto/
 │   ├── users/
 │   │   ├── users.module.ts
@@ -410,6 +416,7 @@ export class AppModule {}
 - [./providers-di.md](./providers-di.md) — `@Injectable`, custom provider, scope
 - [./lifecycle-shutdown.md](./lifecycle-shutdown.md) — 모듈 lifecycle hook
 - [./drizzle-integration.md](./drizzle-integration.md) — `core/database` 모듈 실제 구현
+- [./security.md](./security.md) — `common/auth`, `common/guards`, `modules/auth` 구현
 - [../fastify/architecture.md](../fastify/architecture.md) — Fastify plugin 기반 아키텍처 비교
 
 ## References (공식 문서)

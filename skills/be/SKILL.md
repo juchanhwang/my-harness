@@ -1,7 +1,7 @@
 ---
 name: be
 description: >
-  백엔드 도메인 knowledge. Node.js/TypeScript 기반 서버 개발 — Fastify 5 또는 NestJS 11
+  백엔드 도메인 knowledge. Node.js/TypeScript 기반 서버 개발 — Fastify 5 또는 NestJS 12(11 포함)
   framework variant 지원, PostgreSQL 16+/Drizzle ORM, Redis, BullMQ, Pino, Vitest 공통 stack.
   API 설계, DB 스키마/쿼리, 인증/보안, 캐싱, 메시지 큐, 동시성, 분산 시스템, 마이크로서비스,
   성능 최적화, 장애 대응, 배포, 모니터링 시 활성화.
@@ -14,7 +14,7 @@ description: >
 
 # BE Domain Knowledge
 
-이 skill은 두 framework variant(**Fastify 5**, **NestJS 11**)를 지원한다.
+이 skill은 두 framework variant(**Fastify 5**, **NestJS 12**)를 지원한다. NestJS 11 프로젝트에도 쓸 수 있고, 11에서 다른 점은 각 문서에 표시돼 있다.
 모든 BE 작업은 **framework 결정 → 해당 variant 디렉토리 + 공통 파일 Read** 순서로 진행한다.
 
 ## Framework Selection (필수: 작업 시작 전 결정)
@@ -26,11 +26,11 @@ description: >
 1. **기존 프로젝트 (코드베이스가 이미 존재)** — 프로젝트의 framework를 자동으로 따른다.
 
    판별 순서:
-   1. `package.json`의 `dependencies` / `devDependencies` 검사
+   1. `package.json`의 `dependencies` / `devDependencies` 검사 (모노레포면 루트가 아니라 작업 대상 앱의 `package.json`)
       - `@nestjs/core` 존재 → **NestJS**
       - `fastify` 존재 (and `@nestjs/*` 부재) → **Fastify**
       - 둘 다 존재 → 사용자에게 확인 (예: 마이그레이션 중일 수 있음)
-      - 둘 다 부재 → 사용자에게 확인
+      - 둘 다 부재 → 이 프로젝트는 다른 스택이다. 아래 4번을 따른다
    2. 파일명 패턴 확인 (보조 신호)
       - `*.module.ts`, `*.controller.ts`, `*.guard.ts`, `*.pipe.ts`, `*.interceptor.ts`, `*.filter.ts` → NestJS
       - `fastify.register(...)`, `setErrorHandler`, `app.inject(...)` 호출 → Fastify
@@ -42,10 +42,12 @@ description: >
    ```
    이 프로젝트는 어느 BE framework를 사용하시겠습니까?
    - Fastify 5: 가벼운 plugin 기반, 유연성 우선, 직접 구조 설계
-   - NestJS 11: opinionated DI 컨테이너, 데코레이터 기반, 엔터프라이즈 패턴 내장
+   - NestJS 12: opinionated DI 컨테이너, 데코레이터 기반, 엔터프라이즈 패턴 내장
    ```
 
 3. **결정 후** — 해당 framework variant 디렉토리(`fastify/` 또는 `nestjs/`)의 파일을 우선 참조하고, framework-agnostic 지식은 `be/` 루트 파일에서 가져온다. 양쪽 모두 같은 skill 내부이므로 cross-link는 상대 경로로 작동한다.
+
+4. **Fastify도 NestJS도 아닌 기존 프로젝트** (다른 Node.js 서버, 다른 언어 포함) — 프로젝트의 기존 스택, 코드 패턴, CLAUDE.md를 따른다. 이 skill에서는 태스크에 맞는 **공통 파일만** 골라 원칙(트랜잭션, 인가, 멱등성, 재시도, 검증 등)을 참고하고, 코드는 그 프로젝트의 언어와 라이브러리로 쓴다. Fastify·NestJS·Drizzle·BullMQ·Zod 도입이나 DDD 구조로의 변경은 사용자가 요청할 때만 한다. 기존 규칙과 어긋나는 구조를 들이면 유지보수할 사람이 두 방식을 함께 떠안기 때문이다.
 
 ### Framework-agnostic vs Framework-specific 분류
 
@@ -60,10 +62,11 @@ description: >
 ## 핵심 원칙
 
 - 시스템 철학: "견고하고 확장 가능한 시스템"
-- **개발 방법론: DDD (Domain-Driven Design) 기본 적용** — 모든 BE 구현은 DDD 패턴을 기본으로 따른다. 코드 작성 전 `domain-driven-design.md`를 반드시 Read하라. 단순 CRUD만으로 충분한 경우 명시적으로 opt-out할 수 있으나, 기본값은 DDD다.
+- **개발 방법론: DDD (Domain-Driven Design) 기본 적용** — Fastify·NestJS 프로젝트의 BE 구현은 DDD 패턴을 기본으로 따른다. 코드 작성 전 `domain-driven-design.md`를 반드시 Read하라. 단순 CRUD만으로 충분한 경우 명시적으로 opt-out할 수 있으나, 기본값은 DDD다.
 - 4대 원칙: 안정성(Reliability), 확장성(Scalability), 관찰 가능성(Observability), 보안(Security)
-- 기술 스택 (공통): TypeScript strict, Node.js 22+, PostgreSQL 16+, Drizzle ORM, Redis, BullMQ, Pino, Vitest, Zod 4 (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. v3식 `z.string().email()`·`message`는 deprecated)
-- 기술 스택 (framework): Fastify 5 **또는** NestJS 11 (위 Framework Selection 규칙으로 결정)
+- 기술 스택 (공통): TypeScript strict, Node.js 24+(신규는 26 LTS), PostgreSQL 16+, Drizzle ORM 0.45, Redis, BullMQ 6, Pino, Vitest, Zod 4 (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. v3식 `z.string().email()`·`message`는 deprecated)
+- 기술 스택 (framework): Fastify 5(5.12.10 이상) **또는** NestJS 12(12.7.0 이상, 11을 유지한다면 11.2.13 이상) — 위 Framework Selection 규칙으로 결정한다. 하한은 인증·검증 우회와 서비스 거부 취약점이 고쳐진 버전이다([Fastify](https://github.com/fastify/fastify/security/advisories), [NestJS](https://github.com/nestjs/nest/security/advisories))
+- **버전 규칙**: 위 버전은 새 프로젝트의 기준이다. 기존 프로젝트에서는 `package.json`과 lockfile에 설치된 버전을 따르고, 업그레이드는 요청받을 때만 한다. 라이브러리 API는 버전마다 바뀌므로, 설치된 버전이 이 문서의 기준과 다르거나 예시의 API가 설치된 타입에 없으면 context7이나 공식 문서로 확인하고 공식 문서를 우선한다
 - API 계약: RFC 9457 Problem Details 표준, Breaking change는 versioning
 - 안티패턴: Happy path만 구현, 추측 기반 최적화, "나중에 보안 처리", 로그 없는 시스템, DDD 없이 비즈니스 로직 구현
 
@@ -71,8 +74,8 @@ description: >
 
 ## 태스크-지식 매핑
 
-매핑 테이블의 참조 파일에는 프로젝트 고유의 아키텍처 결정, 검증된 패턴, 안티패턴이 담겨 있다.
-이를 읽지 않으면 기존 시스템 설계와 충돌하는 코드를 작성하게 되고, 리뷰에서 반려된다.
+매핑 테이블의 참조 파일에는 이 스택에서 검증된 패턴, 안티패턴, 버전별로 달라진 API가 담겨 있다.
+이를 읽지 않으면 인가 누락, 이벤트 유실, 제거된 API 사용처럼 겉으로는 동작하는 결함을 만들기 쉽다.
 **코드를 작성하거나 리뷰하기 전에 아래 매핑 테이블에서 태스크에 해당하는 파일을 반드시 Read하라.**
 
 **기본 경로**: `~/.claude/skills/be/` — 아래 테이블의 파일명 앞에 이 경로를 붙여서 Read한다.
@@ -82,6 +85,8 @@ description: >
 
 | 태스크 유형 | 판단 기준 | Read할 파일 |
 |---|---|---|
+| API 계약 설계 | 리소스·status code·에러 형식·버전·페이지네이션 결정 | `api-design.md` |
+| 모듈 경계/계층 구조 | 계층 책임·의존 방향·모노레포·내부 이벤트 | `architecture.md` |
 | DB 스키마/쿼리 | 테이블 설계·마이그레이션·raw 쿼리 | `database.md` + `postgresql.md` |
 | Drizzle ORM 작업 | ORM 스키마·쿼리 빌더·관계 정의 | `drizzle-orm.md` + `database.md` |
 | 성능 최적화 | 응답 시간·쓰루풋·병목 해결 | `performance.md` + `nodejs-internals.md` + `postgresql.md` |
@@ -101,14 +106,15 @@ description: >
 | 태스크 유형 | Fastify (Read할 파일) | NestJS (Read할 파일) |
 |---|---|---|
 | 프로젝트 구조/설계 | `domain-driven-design.md` + `fastify/architecture.md` | `domain-driven-design.md` + `nestjs/architecture.md` + `nestjs/providers-di.md` |
+| 요청 처리 단계 (hook·guard·pipe·filter 순서) | `fastify/api-design.md`(hooks) | `nestjs/request-lifecycle.md` |
 | API endpoint 설계/구현 | `domain-driven-design.md` + `fastify/api-design.md` + `fastify/error-handling.md` | `domain-driven-design.md` + `nestjs/controllers.md` + `nestjs/validation.md` + `nestjs/error-handling.md` |
-| 인증/인가/보안 (구현) | `fastify/security.md` + `security.md` | `nestjs/controllers.md`(Guards 절) + `security.md` |
+| 인증/인가/보안 (구현) | `fastify/security.md` + `security.md` | `nestjs/security.md` + `security.md` |
 | 에러 처리 (구현) | `fastify/error-handling.md` + `error-handling.md` | `nestjs/error-handling.md` + `error-handling.md` |
 | 로깅/관찰성 (구현) | `fastify/observability.md` + `observability.md` | `nestjs/observability.md` + `observability.md` |
 | 테스트 작성 | `fastify/testing.md` + `testing.md` | `nestjs/testing.md` + `testing.md` |
 | 장애 대응 (graceful shutdown) | `fastify/resilience.md` + `resilience.md` | `nestjs/lifecycle-shutdown.md` + `resilience.md` |
 | Drizzle 통합 (DI) | `drizzle-orm.md` + `fastify/architecture.md`(plugin 등록) | `nestjs/drizzle-integration.md` + `drizzle-orm.md` |
-| BullMQ 통합 (DI) | `message-queues.md` + `fastify/architecture.md` | `nestjs/microservices.md`(또는 별도 BullMQ 절) + `message-queues.md` |
+| BullMQ 통합 (DI) | `message-queues.md` + `fastify/architecture.md` | `message-queues.md` + `nestjs/providers-di.md` (`@nestjs/bullmq`의 등록 방법은 context7으로 확인) |
 | API 문서화 | `fastify/api-design.md`(스키마 자동) | `nestjs/swagger.md` |
 | 마이크로서비스 (구현) | `microservices.md` + `fastify/architecture.md` | `nestjs/microservices.md` + `microservices.md` |
 | 검증/DTO | `fastify/api-design.md`(JSON Schema) | `nestjs/validation.md` |
@@ -118,7 +124,7 @@ description: >
 여러 유형에 해당하면 관련 행의 파일을 합집합으로 읽는다.
 
 - **새 API endpoint (Fastify)** → `domain-driven-design.md` + `fastify/api-design.md` + `fastify/error-handling.md` + `database.md` + `fastify/security.md` + `fastify/testing.md`
-- **새 API endpoint (NestJS)** → `domain-driven-design.md` + `nestjs/controllers.md` + `nestjs/validation.md` + `nestjs/error-handling.md` + `database.md` + `nestjs/testing.md`
+- **새 API endpoint (NestJS)** → `domain-driven-design.md` + `nestjs/controllers.md` + `nestjs/validation.md` + `nestjs/error-handling.md` + `database.md` + `nestjs/security.md` + `nestjs/testing.md`
 - **서비스 간 통신 설계** (framework 무관) → `system-design.md` + `message-queues.md` + `networking.md` + `resilience.md`
 
 **모든 API 구현 전 필수**: shared/api-contracts.md 확인 (FE-BE 간 계약, 존재 시) + 기존 코드 패턴 확인
@@ -130,36 +136,39 @@ description: >
 ### 공통 (Framework-agnostic)
 
 #### API & Architecture
+- [api-design.md](api-design.md) — 리소스 설계·status code·Problem Details·버전·페이지네이션
+- [architecture.md](architecture.md) — 계층 구조·DI 원칙·모노레포·내부 이벤트
 - [system-design.md](system-design.md) — 시스템 설계·Reverse Proxy·Load Balancer
-- [microservices.md](microservices.md) — 마이크로서비스 패턴·API Gateway
-- [distributed-systems.md](distributed-systems.md) — Consensus·Service Discovery·Idempotency
+- [microservices.md](microservices.md) — 서비스 분해·API Gateway·Service Discovery
+- [distributed-systems.md](distributed-systems.md) — Consensus·멱등키·분산 락·Leader Election
 
 #### Data Layer
-- [database.md](database.md) — Transaction·Isolation·Connection Pool
+- [database.md](database.md) — 스키마 설계·마이그레이션·Isolation·Connection Pool
 - [postgresql.md](postgresql.md) — PostgreSQL 고유 기능·인덱스·쿼리 튜닝
 - [drizzle-orm.md](drizzle-orm.md) — Drizzle schema·쿼리 빌더
-- [data-patterns.md](data-patterns.md) — Event Sourcing·CQRS·Saga
+- [data-patterns.md](data-patterns.md) — Event Sourcing·CQRS·CDC
 - [domain-driven-design.md](domain-driven-design.md) — Aggregate·Repository·Bounded Context
 
 #### Runtime & Performance
-- [nodejs-internals.md](nodejs-internals.md) — V8·Event Loop·GC
-- [concurrency.md](concurrency.md) — Worker Threads·Cluster·비동기 처리
-- [performance.md](performance.md) — 프로파일링·메모리 누수 진단
+- [nodejs-internals.md](nodejs-internals.md) — Event Loop·Worker Threads·Cluster·GC·Stream
+- [concurrency.md](concurrency.md) — Race condition·낙관적/비관적 락·Advisory Lock·Deadlock
+- [performance.md](performance.md) — N+1·메모리 누수 패턴·벤치마크·인덱스 점검 SQL
 - [caching.md](caching.md) — Redis·CDN·Cache-aside
-- [networking.md](networking.md) — HTTP/2·DNS·TLS
+- [networking.md](networking.md) — HTTP/2·gRPC·WebSocket·SSE·DNS·TLS
 
 #### Reliability & Operations (공통 이론)
 - [resilience.md](resilience.md) — Circuit Breaker·Retry 패턴 (이론)
 - [error-handling.md](error-handling.md) — 에러 분류·AppError 계층 (이론)
 - [observability.md](observability.md) — Pino·OpenTelemetry (이론)
 - [debugging.md](debugging.md) — Heap snapshot·프로파일링
-- [security.md](security.md) — 인증·XSS·Rate Limiting (이론, app-level)
+- [security.md](security.md) — 인증·세션 폐기·인가·입력 검증·SSRF·웹훅·업로드·비밀 관리·공급망 (이론, app-level)
 - [deployment.md](deployment.md) — 배포·환경 변수·헬스체크
-- [message-queues.md](message-queues.md) — BullMQ·Worker·Pub/Sub (core)
+- [message-queues.md](message-queues.md) — BullMQ·Outbox·Saga·DLQ (core)
 
 #### Process & Cost
 - [testing.md](testing.md) — Vitest·테스트 전략 (이론)
 - [cost-optimization.md](cost-optimization.md) — 클라우드 비용 절감·리소스 최적화
+- [technical-leadership.md](technical-leadership.md) — ADR·RFC·코드 리뷰·포스트모템 템플릿
 
 ### Fastify variant (be/fastify/)
 
@@ -177,8 +186,9 @@ description: >
 - [nestjs/controllers.md](nestjs/controllers.md) — `@Controller`·`@Get/Post`·Guards·Interceptors
 - [nestjs/providers-di.md](nestjs/providers-di.md) — `@Injectable`·Scope·Custom Provider
 - [nestjs/request-lifecycle.md](nestjs/request-lifecycle.md) — Middleware → Guard → Interceptor → Pipe → Filter
+- [nestjs/security.md](nestjs/security.md) — 전역 인증 guard·RolesGuard·토큰 회전·소유권 조회
 - [nestjs/error-handling.md](nestjs/error-handling.md) — `@Catch`·ExceptionFilter·HttpException
-- [nestjs/validation.md](nestjs/validation.md) — class-validator·DTO·ValidationPipe
+- [nestjs/validation.md](nestjs/validation.md) — class-validator·DTO·ValidationPipe·StandardSchemaValidationPipe
 - [nestjs/testing.md](nestjs/testing.md) — `Test.createTestingModule`·E2E with `supertest`
 - [nestjs/observability.md](nestjs/observability.md) — nestjs-pino·@nestjs/terminus·OpenTelemetry
 - [nestjs/lifecycle-shutdown.md](nestjs/lifecycle-shutdown.md) — `OnModuleDestroy`·`enableShutdownHooks`

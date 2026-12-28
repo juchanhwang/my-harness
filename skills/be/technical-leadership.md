@@ -17,7 +17,7 @@ Accepted (2024-03-15)
 현재는 API 응답 전에 동기적으로 처리하여 응답 시간이 2초 이상.
 
 ## Decision Drivers
-- 기존 Redis 인프라 활용 가능
+- 기존 Redis 운영 경험 활용 가능
 - Node.js 생태계 호환성
 - 팀의 학습 비용
 - 운영 복잡도
@@ -28,21 +28,25 @@ Accepted (2024-03-15)
 3. **Kafka** — 대규모 이벤트 스트리밍
 
 ## Decision
-BullMQ 선택.
+BullMQ 선택. 큐 전용 Redis 인스턴스를 캐시와 분리해서 둔다.
+- 큐 Redis: `maxmemory-policy noeviction` + AOF
+- 캐시 Redis: 기존 설정 유지 (메모리가 차면 키를 지우는 eviction 정책)
 
 ## Rationale
-- 이미 Redis를 캐시로 사용 중 → 추가 인프라 불필요
+- 이미 Redis를 캐시로 사용 중 → 새 기술을 배우지 않고 인스턴스만 추가
+- 캐시용 eviction 정책을 함께 쓰면 메모리가 찼을 때 job 데이터가 지워질 수 있어 분리가 필요
 - Node.js 전용이므로 API가 직관적
 - 현재 트래픽(~1000 QPS)에 충분
 - RabbitMQ/Kafka는 현 단계에서 과도한 복잡성
 
 ## Consequences
 ### Positive
-- Redis 하나로 캐시 + 큐 운영
+- 캐시와 큐의 장애·메모리 사용이 서로 격리됨
 - 학습 비용 최소
 
 ### Negative
-- Redis 장애 시 캐시 + 큐 동시 영향
+- Redis 인스턴스가 하나 늘어 비용과 모니터링 대상 증가
+- 큐 Redis는 메모리가 차면 job 추가가 실패하므로 메모리 알림과 완료 job 정리가 필요
 - 대규모 이벤트 스트리밍에는 부적합
 
 ### Risks
@@ -155,7 +159,7 @@ P3 (nitpick): 코드 스타일, 사소한 개선 (nit: 접두사)
 
 ## 대응
 ### Stripe 장애인 경우
-- 큐에 재시도 예약 (자동)
+- 큐에 재시도 예약 (자동. 같은 idempotency key를 써야 이중 결제가 나지 않는다)
 - 사용자에게 "잠시 후 다시 시도" 안내
 
 ### DB 연결 실패인 경우

@@ -39,7 +39,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      exclude: ['src/**/*.d.ts', 'src/db/migrations/**'],
+      include: ['src/**/*.ts'], // 테스트가 한 번도 부르지 않은 파일도 0%로 센다
       thresholds: {
         statements: 80,
         branches: 75,
@@ -57,55 +57,46 @@ export default defineConfig({
 // services/order.service.test.ts
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OrderService } from './order.service.js';
-import { InsufficientBalanceError } from '../errors/domain.js';
+import { NotFoundError } from '../errors/http.js';
+import type { OrderRepository } from '../repositories/order.repository.js';
+import type { ProductRepository } from '../repositories/product.repository.js';
 
 describe('OrderService', () => {
-  let orderService: OrderService;
-  let mockOrderRepo: any;
-  let mockProductRepo: any;
+  const createWithItems = vi.fn<OrderRepository['createWithItems']>();
+  const findByIds = vi.fn<ProductRepository['findByIds']>();
+  // 이 테스트가 쓰는 메서드만 채운다. 나머지를 부르면 바로 실패한다
+  const orderService = new OrderService(
+    { createWithItems } as unknown as OrderRepository,
+    { findByIds } as unknown as ProductRepository,
+  );
 
   beforeEach(() => {
-    mockOrderRepo = {
-      createWithItems: vi.fn(),
-      findByUserId: vi.fn(),
-    };
-    mockProductRepo = {
-      findByIds: vi.fn(),
-      decrementStock: vi.fn(),
-    };
-    orderService = new OrderService(mockOrderRepo, mockProductRepo);
+    vi.resetAllMocks();
+    findByIds.mockResolvedValue([{ id: 1, name: 'Item A', price: 10000, stock: 5 }]);
   });
 
   describe('create', () => {
-    it('should create order with valid items', async () => {
-      const products = [
-        { id: 1, name: 'Item A', price: 10000, stock: 5 },
-      ];
-      mockProductRepo.findByIds.mockResolvedValue(products);
-      mockOrderRepo.createWithItems.mockResolvedValue({ id: 1, totalAmount: 20000 });
+    it('should price the order from the product, not from the client', async () => {
+      await orderService.create(1, [{ productId: 1, quantity: 2 }]);
 
-      const result = await orderService.create(1, [
-        { productId: 1, quantity: 2 },
-      ]);
-
-      expect(result.totalAmount).toBe(20000);
-      expect(mockOrderRepo.createWithItems).toHaveBeenCalledOnce();
-      expect(mockProductRepo.decrementStock).toHaveBeenCalledOnce();
+      expect(createWithItems).toHaveBeenCalledWith(
+        1,
+        [{ productId: 1, quantity: 2, unitPrice: 10000 }],
+        20000,
+      );
     });
 
-    it('should throw when stock is insufficient', async () => {
-      const products = [
-        { id: 1, name: 'Item A', price: 10000, stock: 1 },
-      ];
-      mockProductRepo.findByIds.mockResolvedValue(products);
-
+    it('should throw when the product does not exist', async () => {
       await expect(
-        orderService.create(1, [{ productId: 1, quantity: 5 }]),
-      ).rejects.toThrow('Insufficient stock');
+        orderService.create(1, [{ productId: 999, quantity: 1 }]),
+      ).rejects.toThrow(NotFoundError);
+      expect(createWithItems).not.toHaveBeenCalled();
     });
   });
 });
 ```
+
+재고 부족은 DB의 조건부 `UPDATE`가 판정하므로 mock으로는 확인할 수 없다. 동시 주문이 재고를 넘기지 않는지와 함께 실제 DB를 쓰는 통합 테스트로 확인한다.
 
 ### 유틸리티 테스트
 
@@ -152,6 +143,7 @@ Integration test는 **여러 계층(HTTP → Service → Repository → DB)을 �
 * **실제 DB 사용** — In-memory DB가 아닌 프로덕션과 같은 종류의 DB (PostgreSQL)
 * **외부 서비스만 Mock** — 결제, 이메일, SMS 등 외부 API는 Mock/Fake로 대체
 * **테스트 격리** — 각 테스트는 독립적으로 실행 (beforeEach에서 DB clean)
+* **테스트 DB 확인** — DB를 비우기 전에 `TEST_DATABASE_URL`이 있고 DB 이름이 `_test`로 끝나는지 검사하고, 아니면 중단한다. `DATABASE_URL`로 대신하면 개발 DB가 비워진다
 * **End-to-end 커버** — request parsing부터 response serialization까지 전체 flow
 
 ### 검증 포인트
@@ -181,7 +173,7 @@ Integration test는 **여러 계층(HTTP → Service → Repository → DB)을 �
 * **외부 서비스는 항상 Mock** — 결제 API, 이메일, SMS 등
 
 ```typescript
-// Fake repository (integration test용)
+// Fake 이메일 서비스 (integration test용)
 class FakeEmailService implements EmailService {
   sent: Array<{ to: string; subject: string }> = [];
 
@@ -198,6 +190,9 @@ class FakeEmailService implements EmailService {
 name: Test
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -205,24 +200,20 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: test
+          POSTGRES_DB: app_test # 이름이 _test로 끝나야 테스트가 시작된다
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '22' }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '24' }
       - run: npm ci
-      - run: npm run db:migrate
+      - run: npm run test # migration은 테스트의 globalSetup이 적용한다
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test
-      - run: npm run test
-        env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test
-          JWT_SECRET: test-secret-for-ci-minimum-32-chars
+          TEST_DATABASE_URL: postgresql://test:test@localhost:5432/app_test
 ```
 
 ## 6. 핵심 원칙 요약
@@ -231,7 +222,7 @@ jobs:
 2. **API endpoint는 integration test** — 실제 HTTP framework + 실제 DB
 3. **외부 서비스는 항상 격리** — Mock/Fake로 대체
 4. **CI에서 반드시 실행** — PR merge 전 모든 테스트 통과 필수
-5. **테스트 DB는 격리** — 각 테스트 suite마다 클린업
+5. **테스트 DB는 격리** — 이름이 `_test`로 끝나는 전용 DB만 쓰고, 테스트마다 클린업
 6. **커버리지는 목표가 아닌 최소 기준** — 80%는 넘기되 100% 강박 금지
 
 ---

@@ -15,49 +15,29 @@
 ### --inspect (Chrome DevTools)
 
 ```bash
-# 디버그 모드로 실행
+# 디버그 모드로 실행 (기본값 127.0.0.1:9229)
 node --inspect server.js
 
-# 특정 포트
-node --inspect=0.0.0.0:9229 server.js
+# 특정 포트 — host는 항상 127.0.0.1로 둔다
+node --inspect=127.0.0.1:9230 server.js
 
 # 시작 시 바로 break
 node --inspect-brk server.js
 ```
+
+> `0.0.0.0`에 바인딩하지 않는다. inspector에는 인증이 없어서 포트에 닿는 누구나 프로세스 안에서 코드를 실행할 수 있다([Node.js 경고](https://nodejs.org/api/cli.html#warning-binding-inspector-to-a-public-ipport-combination-is-insecure)). 원격 서버는 SSH 터널로 붙는다 → [debugging.md](debugging.md#remote-debugging-nodejs---inspect).
 
 Chrome에서 `chrome://inspect` → "Open dedicated DevTools for Node" → Performance/Memory 탭.
 
 ### Flame Graph
 
 ```bash
-# clinic.js로 flame graph 생성
-npx clinic flame -- node server.js
-# 부하를 준 후 Ctrl+C → HTML 리포트 자동 생성
-
-# 0x로 flame graph
-npx 0x server.js
+# Node.js 내장 CPU 프로파일러: 부하를 준 뒤 프로세스가 정상 종료하면 .cpuprofile이 남는다
+node --cpu-prof --cpu-prof-dir=./profiles server.js
+# Chrome DevTools Performance 탭에서 파일을 열면 flame chart로 보인다
 ```
 
-```typescript
-// 프로그래밍 방식으로 CPU 프로파일링
-import { Session } from 'node:inspector';
-import fs from 'node:fs';
-
-const session = new Session();
-session.connect();
-
-session.post('Profiler.enable', () => {
-  session.post('Profiler.start', () => {
-    // 10초 동안 프로파일링
-    setTimeout(() => {
-      session.post('Profiler.stop', (err, { profile }) => {
-        fs.writeFileSync('profile.cpuprofile', JSON.stringify(profile));
-        console.log('CPU profile saved');
-      });
-    }, 10000);
-  });
-});
-```
+> 실행 중인 프로세스의 프로파일링(인증된 엔드포인트, `perf`)과 외부 도구(0x, clinic)는 [debugging.md](debugging.md#cpu-profiling-flame-graphs)에 정식 정의가 있다.
 
 ## N+1 쿼리 탐지 & 해결
 
@@ -65,15 +45,18 @@ session.post('Profiler.enable', () => {
 
 ```typescript
 // ❌ N+1: 유저 100명 조회 → 각 유저의 주문을 개별 쿼리
-const users = await db.query.users.findMany({ limit: 100 });
-for (const user of users) {
-  const orders = await db.query.orders.findMany({
+const userRows = await db.query.users.findMany({ limit: 100 });
+const result = [];
+for (const user of userRows) {
+  const orderRows = await db.query.orders.findMany({
     where: eq(orders.userId, user.id), // 100번 실행!
   });
-  user.orders = orders;
+  result.push({ ...user, orders: orderRows });
 }
 // 총 101개 쿼리
 ```
+
+> 결과 변수에 테이블과 같은 이름(`orders`)을 쓰지 않는다. `const orders = await …where: eq(orders.userId, …)`는 초기화 전의 자기 자신을 가리켜 ReferenceError가 난다.
 
 ### 해결 방법
 
@@ -87,16 +70,16 @@ const usersWithOrders = await db.query.users.findMany({
 });
 
 // ✅ 2. Batch 조회 (IN clause)
-const users = await db.query.users.findMany({ limit: 100 });
-const userIds = users.map(u => u.id);
+const userRows = await db.query.users.findMany({ limit: 100 });
+const userIds = userRows.map(u => u.id);
 
-const orders = await db.query.orders.findMany({
+const orderRows = await db.query.orders.findMany({
   where: inArray(orders.userId, userIds),
 });
 
 // userId로 그룹핑
-const ordersByUser = Map.groupBy(orders, o => o.userId);
-const result = users.map(u => ({
+const ordersByUser = Map.groupBy(orderRows, o => o.userId);
+const result = userRows.map(u => ({
   ...u,
   orders: ordersByUser.get(u.id) ?? [],
 }));
@@ -105,43 +88,51 @@ const result = users.map(u => ({
 // ✅ 3. DataLoader 패턴 (GraphQL에서 주로 사용)
 import DataLoader from 'dataloader';
 
-const orderLoader = new DataLoader(async (userIds: readonly string[]) => {
-  const orders = await db.query.orders.findMany({
-    where: inArray(orders.userId, [...userIds]),
+// 요청마다 새로 만든다. 모듈 전역으로 두면 캐시가 사용자끼리 공유되고 오래된 값이 남는다.
+const createOrderLoader = () =>
+  new DataLoader(async (userIds: readonly string[]) => {
+    const orderRows = await db.query.orders.findMany({
+      where: inArray(orders.userId, [...userIds]),
+    });
+    const byUser = Map.groupBy(orderRows, o => o.userId);
+    return userIds.map(id => byUser.get(id) ?? []);
   });
-  const byUser = Map.groupBy(orders, o => o.userId);
-  return userIds.map(id => byUser.get(id) ?? []);
-});
 
-// 여러 곳에서 호출해도 자동 batch
-const orders1 = await orderLoader.load('user-1');
-const orders2 = await orderLoader.load('user-2');
+// 같은 tick에 호출된 load()만 합쳐진다. await를 연달아 쓰면 쿼리가 2번 나간다.
+const orderLoader = createOrderLoader();
+const [orders1, orders2] = await Promise.all([
+  orderLoader.load('user-1'),
+  orderLoader.load('user-2'),
+]);
 // → 1개 쿼리로 합쳐짐
 ```
 
 ### N+1 탐지
 
 ```typescript
-// 쿼리 카운터 미들웨어
-let queryCount = 0;
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// 요청별 쿼리 카운터. 모듈 전역 변수로 세면 동시 요청끼리 값이 섞인다.
+const queryStats = new AsyncLocalStorage<{ count: number }>();
 
 // Drizzle logger
 const db = drizzle(sql, {
+  schema,
   logger: {
-    logQuery(query) {
-      queryCount++;
-      if (queryCount > 20) {
-        console.warn(`⚠️ High query count: ${queryCount} queries in single request`);
-      }
+    logQuery() {
+      const stats = queryStats.getStore();
+      if (stats) stats.count++;
     },
   },
 });
 
-// 요청별 리셋
-app.addHook('onRequest', async () => { queryCount = 0; });
+// done을 run() 안에서 불러야 이후 훅과 핸들러가 같은 store를 본다
+app.addHook('onRequest', (_request, _reply, done) => queryStats.run({ count: 0 }, done));
 app.addHook('onResponse', async (request) => {
+  const queryCount = queryStats.getStore()?.count ?? 0;
   if (queryCount > 10) {
-    console.warn(`[N+1?] ${request.method} ${request.url}: ${queryCount} queries`);
+    // request.url에는 쿼리스트링이 들어 있으므로 라우트 패턴을 남긴다
+    request.log.warn({ queryCount, route: request.routeOptions.url }, 'Possible N+1 query');
   }
 });
 ```
@@ -150,29 +141,11 @@ app.addHook('onResponse', async (request) => {
 
 ### Heapdump
 
-```typescript
-import v8 from 'node:v8';
-import fs from 'node:fs';
+1. `heapUsed`가 GC 뒤에도 계속 오르는지 메트릭으로 확인한다.
+2. 트래픽에서 뺀 인스턴스에서 힙 스냅샷을 두 번 뜨고 Comparison 뷰로 늘어난 객체를 찾는다.
+3. 임계값을 넘을 때마다 `v8.writeHeapSnapshot()`을 부르는 타이머는 두지 않는다. 동기 작업이라 이벤트 루프가 멈추고, 힙의 약 2배 메모리가 필요해 OOM kill을 앞당긴다.
 
-// 수동 힙 덤프
-function takeHeapSnapshot() {
-  const filename = `heap-${Date.now()}.heapsnapshot`;
-  const snapshotStream = v8.writeHeapSnapshot(filename);
-  console.log(`Heap snapshot: ${snapshotStream}`);
-}
-
-// 메모리 사용량 모니터링 → 임계값 초과 시 힙 덤프
-// 메모리 구조/GC 이론: nodejs-internals.md §Memory Management & V8 GC 참조
-setInterval(() => {
-  const { heapUsed } = process.memoryUsage();
-  const heapMB = heapUsed / 1024 / 1024;
-
-  if (heapMB > 500) {
-    console.warn(`⚠️ High memory: ${heapMB.toFixed(0)}MB`);
-    takeHeapSnapshot(); // 분석용 스냅샷
-  }
-}, 30000);
-```
+> 스냅샷을 뜨는 방법(플래그·시그널·인증된 엔드포인트)과 파일 취급은 [debugging.md](debugging.md#memory-leak-추적)에 정식 정의가 있다.
 
 ### 흔한 Memory Leak 패턴
 
@@ -205,8 +178,10 @@ const cache = new LRUCache({ max: 1000 });
 // ❌ 3. Closure가 큰 객체 참조 유지
 function processLargeData() {
   const hugeArray = new Array(1000000).fill('x');
+  const logSize = () => console.log(hugeArray.length); // hugeArray를 캡처
+  logSize();
   return () => {
-    // hugeArray를 참조하지 않아도 closure에 의해 유지될 수 있음
+    // 이 함수는 hugeArray를 안 쓰지만, 같은 scope의 logSize가 캡처해서 context가 공유되므로 유지된다
     console.log('done');
   };
 }
@@ -214,7 +189,7 @@ function processLargeData() {
 
 > **V8 메모리 구조·GC 알고리즘(Scavenge/Mark-Sweep/Mark-Compact)·`--max-old-space-size` 옵션** 이론은 [nodejs-internals.md](nodejs-internals.md#memory-management--v8-gc)에 정식 정의가 있다.
 >
-> 이 절은 **메모리 leak 진단 절차**(heap snapshot 찍기, `v8.writeHeapSnapshot` 사용법, leak 패턴 식별)에 집중한다.
+> 이 절은 **leak 패턴 식별**에 집중한다. 스냅샷을 뜨고 비교하는 절차는 [debugging.md](debugging.md#memory-leak-추적)를 따른다.
 
 ## Benchmark 도구
 
@@ -222,7 +197,7 @@ function processLargeData() {
 
 ```bash
 # 기본 벤치마크
-npx autocannon -c 100 -d 30 http://localhost:3000/api/health
+npx autocannon -c 100 -d 30 http://localhost:3000/health/live
 # -c: concurrent connections, -d: duration (seconds)
 
 # POST 요청
@@ -272,7 +247,7 @@ k6 run load-test.js
 ### EXPLAIN ANALYZE
 
 ```sql
--- 실행 계획 분석
+-- 실행 계획 분석 (ANALYZE는 쿼리를 실제로 실행한다. INSERT/UPDATE/DELETE는 BEGIN … ROLLBACK 안에서)
 EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
 SELECT o.* FROM orders o
 JOIN users u ON u.id = o.user_id
@@ -280,7 +255,7 @@ WHERE u.email = 'test@example.com'
 AND o.created_at > '2024-01-01';
 
 -- 주요 지표:
--- Seq Scan → Index Scan으로 개선 필요
+-- 큰 테이블에서 적은 행만 읽는데 Seq Scan → 인덱스 검토 (작은 테이블이나 대부분을 읽는 쿼리는 Seq Scan이 정상)
 -- actual time: 실제 실행 시간
 -- rows: 예상 vs 실제 행 수 (차이가 크면 ANALYZE 필요)
 -- Buffers: shared hit(캐시) vs read(디스크)
@@ -289,8 +264,9 @@ AND o.created_at > '2024-01-01';
 ### pg_stat_statements
 
 ```sql
--- 활성화 (postgresql.conf)
+-- 활성화 (postgresql.conf, 재시작 필요)
 -- shared_preload_libraries = 'pg_stat_statements'
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 -- 느린 쿼리 top 10
 SELECT
@@ -318,16 +294,53 @@ LIMIT 10;
 
 ```sql
 -- 사용하지 않는 인덱스 찾기
+-- UNIQUE·PK·EXCLUDE 인덱스는 조회에 안 쓰여도 제약을 지키므로 제외한다
 SELECT
-  schemaname, tablename, indexname,
-  idx_scan as times_used,
-  pg_size_pretty(pg_relation_size(indexrelid)) as size
-FROM pg_stat_user_indexes
-WHERE idx_scan = 0
-AND indexrelid NOT IN (
-  SELECT conindid FROM pg_constraint WHERE contype IN ('p', 'u')
-)
-ORDER BY pg_relation_size(indexrelid) DESC;
+  s.schemaname,
+  s.relname AS table_name,
+  s.indexrelname AS index_name,
+  s.idx_scan AS times_used,
+  pg_size_pretty(pg_relation_size(s.indexrelid)) AS size
+FROM pg_stat_user_indexes s
+JOIN pg_index i ON i.indexrelid = s.indexrelid
+WHERE s.idx_scan = 0
+  AND NOT i.indisunique
+  AND NOT i.indisexclusion
+ORDER BY pg_relation_size(s.indexrelid) DESC;
+
+-- 지우기 전에 확인: 통계가 언제부터 쌓였나 (월말 배치만 쓰는 인덱스일 수 있다)
+-- read replica는 통계가 따로 쌓이므로 replica에서도 위 쿼리를 실행한다
+SELECT stats_reset FROM pg_stat_database WHERE datname = current_database();
+
+-- 중복 인덱스 찾기: redundant_index의 컬럼이 covered_by의 앞부분과 같다
+SELECT
+  b.indrelid::regclass AS table_name,
+  b.indexrelid::regclass AS redundant_index,
+  a.indexrelid::regclass AS covered_by,
+  pg_size_pretty(pg_relation_size(b.indexrelid)) AS redundant_size
+FROM pg_index b
+JOIN pg_index a ON a.indrelid = b.indrelid AND a.indexrelid <> b.indexrelid
+JOIN pg_class bc ON bc.oid = b.indexrelid
+JOIN pg_class ac ON ac.oid = a.indexrelid
+JOIN pg_am am ON am.oid = bc.relam AND am.oid = ac.relam AND am.amname = 'btree'
+JOIN pg_stat_user_tables t ON t.relid = b.indrelid
+WHERE NOT b.indisunique                          -- 유일성을 지키는 인덱스는 지우지 않는다
+  AND a.indisvalid
+  AND a.indpred IS NULL AND b.indpred IS NULL    -- 부분 인덱스 제외
+  AND a.indexprs IS NULL AND b.indexprs IS NULL  -- 표현식 인덱스 제외
+  AND b.indnatts = b.indnkeyatts                 -- INCLUDE 컬럼이 있으면 제외
+  AND b.indnkeyatts <= a.indnkeyatts
+  -- 끝에 공백을 붙여 컬럼 번호 1과 12를 구분한다
+  AND a.indkey::text || ' ' LIKE b.indkey::text || ' %'
+  AND a.indclass::text || ' ' LIKE b.indclass::text || ' %'
+  AND a.indcollation::text || ' ' LIKE b.indcollation::text || ' %'
+  AND a.indoption::text || ' ' LIKE b.indoption::text || ' %'
+  -- 완전히 같은 두 인덱스는 하나만 보여 준다
+  AND (a.indkey::text <> b.indkey::text OR a.indisunique OR a.indexrelid < b.indexrelid)
+ORDER BY pg_relation_size(b.indexrelid) DESC;
+
+-- 삭제는 쓰기를 막지 않게 (트랜잭션 밖에서 실행)
+-- DROP INDEX CONCURRENTLY <redundant_index>;
 
 -- 누락된 인덱스 힌트 (sequential scan이 많은 테이블)
 SELECT
@@ -359,7 +372,11 @@ app.get('/api/reports/pdf', async (request, reply) => {
 app.register(async (fastify) => {
   // /api/admin/* 라우트에서만 admin 플러그인 로드
   await fastify.register(adminPlugin);
-  fastify.get('/api/admin/dashboard', adminHandler);
+  fastify.get(
+    '/api/admin/dashboard',
+    { preHandler: [fastify.authenticate, fastify.authorize('admin')] },
+    adminHandler,
+  );
 });
 ```
 
@@ -377,6 +394,7 @@ app.register(async (fastify) => {
 
 ## Related
 
+- [debugging.md](debugging.md) — 힙 스냅샷·CPU 프로파일링 절차 (정본)
 - [nodejs-internals.md](nodejs-internals.md) — V8 GC·메모리 구조
 - [caching.md](caching.md) — 캐시 히트율·응답 속도
 - [database.md](database.md) — Query 프로파일링·Connection Pool

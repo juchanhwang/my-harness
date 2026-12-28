@@ -1,6 +1,6 @@
 # NestJS + Drizzle ORM Integration
 
-> 이 파일은 **NestJS 11 + Drizzle ORM** 통합 구현을 다룬다.
+> 이 파일은 **NestJS 12 + Drizzle ORM 0.45** 통합 구현을 다룬다. 요청 검증 pipe 외에는 11도 같다.
 > Drizzle schema 정의, relation, query builder 기본 사용법은 [../drizzle-orm.md](../drizzle-orm.md)에 정식 정의가 있다. Transaction isolation level, connection pooling, migration 전략은 [../database.md](../database.md)를 참조하라.
 
 ## 목차
@@ -13,7 +13,7 @@
 6. [Transaction Propagation via CLS](#transaction-propagation-via-cls)
 7. [Connection Pool 설정](#connection-pool-설정)
 8. [Migration Workflow (drizzle-kit)](#migration-workflow-drizzle-kit)
-9. [`drizzle-zod`로 DTO/Schema 공유](#drizzle-zod로-dto-schema-공유)
+9. [`drizzle-zod`로 DTO/Schema 공유](#drizzle-zod로-dtoschema-공유)
 10. [안티패턴](#안티패턴)
 11. [Related](#related)
 12. [References](#references-공식-문서)
@@ -43,15 +43,25 @@ export const DATABASE_CONNECTION = Symbol('DATABASE_CONNECTION');
 export const DATABASE_POOL = Symbol('DATABASE_POOL');
 ```
 
+```typescript
+// src/core/database/database.types.ts
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type * as schema from './schema';
+
+export type Database = NodePgDatabase<typeof schema>;
+```
+
 ### Module 구현 (`@Global()` + async factory)
 
 ```typescript
 // src/core/database/database.module.ts
-import { Global, Module, OnApplicationShutdown, Logger } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { DATABASE_CONNECTION, DATABASE_POOL } from './database.tokens';
+import type { Database } from './database.types';
+import { PoolLifecycleService } from './pool-lifecycle.service';
 import * as schema from './schema';
 
 @Global()
@@ -61,43 +71,32 @@ import * as schema from './schema';
     {
       provide: DATABASE_POOL,
       useFactory: (config: ConfigService): Pool => {
-        return new Pool({
+        const pool = new Pool({
           connectionString: config.getOrThrow<string>('DATABASE_URL'),
-          min: config.get<number>('DATABASE_POOL_MIN', 2),
-          max: config.get<number>('DATABASE_POOL_MAX', 10),
+          max: 10, // 나머지 옵션은 아래 「Connection Pool 설정」
           idleTimeoutMillis: 30_000,
           connectionTimeoutMillis: 5_000,
-          allowExitOnIdle: false, // production에서 false (Node process 유지)
         });
+        // listener가 없으면 유휴 연결이 끊길 때 프로세스가 죽는다
+        const logger = new Logger('DatabasePool');
+        pool.on('error', (err) => logger.error({ err }, 'Idle database client error'));
+        return pool;
       },
       inject: [ConfigService],
     },
     {
       provide: DATABASE_CONNECTION,
-      useFactory: (pool: Pool): NodePgDatabase<typeof schema> => {
-        return drizzle(pool, { schema });
-      },
+      useFactory: (pool: Pool): Database => drizzle(pool, { schema }),
       inject: [DATABASE_POOL],
     },
+    PoolLifecycleService,
   ],
   exports: [DATABASE_CONNECTION, DATABASE_POOL],
 })
-export class DatabaseModule implements OnApplicationShutdown {
-  private readonly logger = new Logger(DatabaseModule.name);
-
-  constructor() {
-    // Module 클래스는 provider를 직접 주입받을 수 없음.
-    // Pool 종료는 별도 Service에서 처리하거나 module constructor에서 ModuleRef로 해결.
-  }
-
-  async onApplicationShutdown(signal?: string): Promise<void> {
-    this.logger.log({ signal }, 'DatabaseModule shutdown hook invoked');
-    // 실제 pool.end()는 아래 PoolLifecycleService에서 처리
-  }
-}
+export class DatabaseModule {}
 ```
 
-> **Note on module class hooks**: `@Module` 데코레이터가 붙은 클래스는 `constructor`에 provider를 주입할 수는 있지만, 복잡한 lifecycle 관리는 보통 별도 `@Injectable` 서비스로 분리하는 것이 깔끔하다. 아래 `PoolLifecycleService` 참조.
+> **Note on module class hooks**: `@Module` 클래스도 `constructor`로 자기 모듈의 provider를 주입받고 lifecycle hook을 구현할 수 있다. 다만 lifecycle 관리는 별도 `@Injectable` 서비스로 분리하는 것이 깔끔하다. 아래 `PoolLifecycleService` 참조.
 
 ### Pool 종료 Service
 
@@ -121,19 +120,7 @@ export class PoolLifecycleService implements OnApplicationShutdown {
 }
 ```
 
-이 Service를 `DatabaseModule`의 `providers`에 추가:
-
-```typescript
-@Global()
-@Module({
-  providers: [
-    /* ... 위의 두 provider */,
-    PoolLifecycleService,
-  ],
-  exports: [DATABASE_CONNECTION, DATABASE_POOL],
-})
-export class DatabaseModule {}
-```
+위 `DatabaseModule`의 `providers`에 등록되어 있어야 한다. `onModuleDestroy`가 아니라 `onApplicationShutdown`에서 닫아야 처리 중인 요청과 job이 DB를 끝까지 쓸 수 있다.
 
 > **중요**: `app.enableShutdownHooks()`가 호출되어야 `onApplicationShutdown`이 실행된다 ([./lifecycle-shutdown.md](./lifecycle-shutdown.md)).
 
@@ -145,16 +132,13 @@ Service에서 Drizzle 인스턴스 주입:
 // src/modules/users/users.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../../core/database/database.tokens';
-import type * as schema from '../../core/database/schema';
+import type { Database } from '../../core/database/database.types';
 import { users } from '../../core/database/schema';
-
-type DbType = NodePgDatabase<typeof schema>;
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DATABASE_CONNECTION) private readonly db: DbType) {}
+  constructor(@Inject(DATABASE_CONNECTION) private readonly db: Database) {}
 
   async findById(id: string) {
     const [user] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
@@ -173,9 +157,8 @@ export class UsersService {
 // src/modules/users/users.repository.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../../core/database/database.tokens';
-import * as schema from '../../core/database/schema';
+import type { Database } from '../../core/database/database.types';
 import { users } from '../../core/database/schema';
 
 export type User = typeof users.$inferSelect;
@@ -183,10 +166,7 @@ export type NewUser = typeof users.$inferInsert;
 
 @Injectable()
 export class UsersRepository {
-  constructor(
-    @Inject(DATABASE_CONNECTION)
-    private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
+  constructor(@Inject(DATABASE_CONNECTION) private readonly db: Database) {}
 
   async findById(id: string): Promise<User | null> {
     const [user] = await this.db
@@ -241,16 +221,14 @@ Drizzle의 `transaction()` 메서드는 callback을 받고, 내부에서 같은 
 // 단순한 경우 — service 메서드 안에서 직접 트랜잭션
 @Injectable()
 export class OrdersService {
-  constructor(
-    @Inject(DATABASE_CONNECTION)
-    private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
+  constructor(@Inject(DATABASE_CONNECTION) private readonly db: Database) {}
 
+  // userId는 guard가 채운 user.id, amount는 서버가 상품 가격으로 계산한 값
   async createOrder(userId: string, amount: number): Promise<Order> {
     return this.db.transaction(async (tx) => {
       const [order] = await tx
         .insert(orders)
-        .values({ userId, amount, status: 'pending' })
+        .values({ userId, amount, status: 'draft' })
         .returning();
 
       await tx
@@ -279,7 +257,34 @@ await this.db.transaction(
 );
 ```
 
-> **Isolation level 선택 기준**은 [../database.md#6-transaction-isolation-levels](../database.md#6-transaction-isolation-levels)에 정식 정의가 있다. 돈 관련 연산은 `serializable`, 일반 CRUD는 기본 `read committed`.
+> **Isolation level 선택 기준**은 [../database.md#6-transaction-isolation-levels](../database.md#6-transaction-isolation-levels)에 정식 정의가 있다. 기본은 `read committed`이고, 잔액·재고 차감은 조건부 `UPDATE`로 충분하다. 여러 행을 읽고 판단하는 규칙에만 `serializable`을 쓴다.
+
+`repeatable read`와 `serializable`은 동시에 실행된 트랜잭션 중 하나를 SQLSTATE `40001`로 실패시키는 방식으로 동작한다. 정상 상황에서도 나는 오류이므로 **트랜잭션 전체를 처음부터 다시 실행**하는 재시도가 함께 있어야 한다:
+
+```typescript
+// src/core/database/serializable.ts
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pgErrorCode } from './errors'; // ../drizzle-orm.md 「DB 오류 코드 읽기」
+
+export async function withSerializableRetry<T>(run: () => Promise<T>, maxAttempts = 5): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      const retryable = ['40001', '40P01'].includes(pgErrorCode(error) ?? ''); // 직렬화 실패, deadlock
+      if (!retryable || attempt >= maxAttempts) throw error;
+      await sleep(Math.random() * 50 * 2 ** attempt);
+    }
+  }
+}
+
+// 재시도는 트랜잭션 바깥에서 감싼다. 안에서 잡으면 이미 중단된 트랜잭션이라 다시 실패한다
+await withSerializableRetry(() =>
+  this.db.transaction(async (tx) => { /* ... */ }, { isolationLevel: 'serializable' }),
+);
+```
+
+`run`은 여러 번 실행될 수 있으므로 메일 발송이나 외부 API 호출을 넣지 않는다.
 
 ## Transaction Propagation via CLS
 
@@ -290,7 +295,7 @@ await this.db.transaction(
 ### 설치
 
 ```bash
-npm i nestjs-cls @nestjs-cls/transactional @nestjs-cls/transactional-adapter-pg
+npm i nestjs-cls @nestjs-cls/transactional @nestjs-cls/transactional-adapter-drizzle-orm
 ```
 
 ### Module 설정
@@ -300,8 +305,9 @@ npm i nestjs-cls @nestjs-cls/transactional @nestjs-cls/transactional-adapter-pg
 import { Module } from '@nestjs/common';
 import { ClsModule } from 'nestjs-cls';
 import { ClsPluginTransactional } from '@nestjs-cls/transactional';
-import { TransactionalAdapterPg } from '@nestjs-cls/transactional-adapter-pg';
-import { DATABASE_POOL } from './core/database/database.tokens';
+import { TransactionalAdapterDrizzleOrm } from '@nestjs-cls/transactional-adapter-drizzle-orm';
+import { DatabaseModule } from './core/database/database.module';
+import { DATABASE_CONNECTION } from './core/database/database.tokens';
 
 @Module({
   imports: [
@@ -311,8 +317,8 @@ import { DATABASE_POOL } from './core/database/database.tokens';
       plugins: [
         new ClsPluginTransactional({
           imports: [DatabaseModule],
-          adapter: new TransactionalAdapterPg({
-            poolToken: DATABASE_POOL,
+          adapter: new TransactionalAdapterDrizzleOrm({
+            drizzleInstanceToken: DATABASE_CONNECTION,
           }),
         }),
       ],
@@ -324,6 +330,35 @@ export class AppModule {}
 
 ### 사용
 
+Repository는 `DATABASE_CONNECTION` 대신 `TransactionHost`를 주입받고 **모든 쿼리를 `txHost.tx`로** 실행한다. `txHost.tx`는 트랜잭션 안에서는 현재 tx, 밖에서는 일반 연결이다.
+
+```typescript
+// src/core/database/database.types.ts에 추가
+import type { TransactionalAdapterDrizzleOrm } from '@nestjs-cls/transactional-adapter-drizzle-orm';
+export type DatabaseTxAdapter = TransactionalAdapterDrizzleOrm<Database>;
+```
+
+```typescript
+// src/modules/orders/orders.repository.ts
+import { Injectable } from '@nestjs/common';
+import { TransactionHost } from '@nestjs-cls/transactional';
+import type { DatabaseTxAdapter } from '../../core/database/database.types';
+import { orders } from '../../core/database/schema';
+
+export type Order = typeof orders.$inferSelect;
+export type NewOrder = typeof orders.$inferInsert;
+
+@Injectable()
+export class OrdersRepository {
+  constructor(private readonly txHost: TransactionHost<DatabaseTxAdapter>) {}
+
+  async create(data: NewOrder): Promise<Order> {
+    const [created] = await this.txHost.tx.insert(orders).values(data).returning();
+    return created!;
+  }
+}
+```
+
 ```typescript
 import { Transactional } from '@nestjs-cls/transactional';
 
@@ -332,30 +367,37 @@ export class OrdersService {
   constructor(
     private readonly ordersRepo: OrdersRepository,
     private readonly usersRepo: UsersRepository,
-    private readonly notificationsService: NotificationsService,
+    private readonly outboxRepo: OutboxRepository, // 셋 다 TransactionHost를 쓴다
   ) {}
 
   @Transactional()
   async createOrder(userId: string, amount: number): Promise<Order> {
-    const order = await this.ordersRepo.create({ userId, amount, status: 'pending' });
+    const order = await this.ordersRepo.create({ userId, amount, status: 'draft' });
     await this.usersRepo.incrementSpent(userId, amount);
-    await this.notificationsService.sendOrderCreated(order); // 다른 service도 같은 tx 참여
+    // 알림은 여기서 보내지 않고 outboxEvents에 insert만 한다. 발행은 commit 뒤 relay가 한다
+    await this.outboxRepo.add({
+      aggregateType: 'Order',
+      aggregateId: order.id,
+      eventType: 'order.created',
+      payload: { orderId: order.id, userId, amount },
+    });
     return order;
   }
 }
 ```
 
-`@Transactional()`로 감싼 메서드 안에서 모든 repository 호출은 **자동으로 같은 트랜잭션에 참여**한다. 각 repository는 `TransactionHost`를 통해 현재 active tx를 가져온다.
+> **주의**: `DATABASE_CONNECTION`을 그대로 주입받은 repository는 `@Transactional()` 안에서 불려도 **트랜잭션에 참여하지 않는다.** 오류 없이 별도 연결로 commit되어, 중간에 실패하면 그 쓰기만 남는다. 앞의 `UsersRepository`도 함께 바꾸고, 실패시켰을 때 모두 rollback되는지 integration 테스트로 확인한다.
 
-> **Known Limitation**: `@nestjs-cls/transactional-adapter-pg`는 `pg` 패키지의 `Pool`을 직접 사용하는 adapter이다. Drizzle ORM을 통한 쿼리도 내부적으로 같은 pool을 사용하지만, Drizzle이 제공하는 type-safe API를 쓰려면 adapter가 제공하는 `TransactionHost<TransactionalAdapterPg>.tx`를 Drizzle 인스턴스로 한 번 더 감싸는 wrapper가 필요할 수 있다. 구체 구현은 `@nestjs-cls/transactional` 공식 문서와 Drizzle 커뮤니티 예제를 참조하라.
->
+- outbox 테이블과 relay는 [../message-queues.md](../message-queues.md#outbox-pattern-transactional-outbox)에 있다.
+- isolation level은 `@Transactional<DatabaseTxAdapter>({ isolationLevel: 'serializable' })`로 지정한다. 재시도는 이 메서드를 **호출하는 쪽**에서 `withSerializableRetry`로 감싼다.
+
 > 대안: 트랜잭션을 명시적으로 매개변수로 전달하는 "explicit transaction" 패턴도 충분히 실용적이다. 트랜잭션 범위가 크지 않으면 명시성이 오히려 읽기 쉽다.
 
 ### 대안: 명시적 transaction 전달
 
 ```typescript
 // Repository가 tx를 선택적으로 받음
-async create(data: NewOrder, tx?: DbType): Promise<Order> {
+async create(data: NewOrder, tx?: Database): Promise<Order> {
   const executor = tx ?? this.db;
   const [created] = await executor.insert(orders).values(data).returning();
   return created!;
@@ -364,7 +406,7 @@ async create(data: NewOrder, tx?: DbType): Promise<Order> {
 // Service
 async createOrder(userId: string, amount: number): Promise<Order> {
   return this.db.transaction(async (tx) => {
-    const order = await this.ordersRepo.create({ userId, amount }, tx);
+    const order = await this.ordersRepo.create({ userId, amount, status: 'draft' }, tx);
     await this.usersRepo.incrementSpent(userId, amount, tx);
     return order;
   });
@@ -380,22 +422,21 @@ async createOrder(userId: string, amount: number): Promise<Order> {
 ```typescript
 new Pool({
   connectionString: config.getOrThrow('DATABASE_URL'),
-  // 풀 크기 — PostgreSQL max_connections / 앱 인스턴스 수 고려
-  min: 2,
+  // 인스턴스 수 × max가 PostgreSQL max_connections에서 관리용 여유를 뺀 값보다 작아야 한다
+  // (배포 중에는 옛 인스턴스와 새 인스턴스가 함께 떠 있는 것까지 센다)
   max: 10,
   // Idle connection이 30초 동안 사용 안 되면 pool에서 제거
   idleTimeoutMillis: 30_000,
   // Pool에서 connection 획득 대기 시간 (초과 시 에러)
   connectionTimeoutMillis: 5_000,
-  // Node process가 idle connection 때문에 종료되지 못하는 것을 방지
+  // true면 idle connection만 남았을 때 프로세스가 끝난다. 서버는 false(기본값), 일회성 스크립트는 true
   allowExitOnIdle: false,
-  // 통계 정보 (선택)
-  statement_timeout: 10_000, // 10초 이상 걸리는 쿼리 자동 취소
-  query_timeout: 10_000,
+  statement_timeout: 10_000, // 서버가 10초 넘는 쿼리를 취소한다
+  query_timeout: 11_000, // 서버 응답이 아예 없을 때 클라이언트가 포기하는 시간. 위보다 길게
 });
 ```
 
-> Railway/Vercel/Supabase에서는 **PgBouncer** 뒤에 두고 connection pool을 transaction-mode로 설정하는 것이 일반적이다. 이때는 prepared statement가 동작하지 않을 수 있으므로 Drizzle 측에서 `prepare: false` 옵션을 확인하라.
+> Railway/Vercel/Supabase에서는 **PgBouncer** 뒤에 두고 connection pool을 transaction-mode로 설정하는 것이 일반적이다. transaction-mode에서는 이름 붙은 prepared statement가 실패할 수 있다. 이 문서의 `pg` 드라이버는 이름 없는 statement를 쓰므로 Drizzle의 `.prepare('name')`만 피하면 된다. `postgres`(postgres.js) 드라이버는 자동으로 prepare하므로 `postgres(url, { prepare: false })`로 끈다.
 
 ## Migration Workflow (drizzle-kit)
 
@@ -439,10 +480,10 @@ export default defineConfig({
 - Rollback이 어려워짐
 
 ```yaml
-# 예: Railway 배포 시 release phase
-# railway.toml
+# 예: Railway — railway.toml
 [deploy]
-startCommand = "npm run db:migrate && npm run start:prod"
+preDeployCommand = ["npm run db:migrate"]  # 배포마다 한 번. 실패하면 새 버전이 뜨지 않는다
+startCommand = "node dist/main.js"         # 여기에 migration을 붙이면 replica마다, 재시작마다 실행된다
 ```
 
 ## `drizzle-zod`로 DTO/Schema 공유
@@ -459,24 +500,33 @@ import { createInsertSchema, createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { users } from '../../../core/database/schema';
 
-export const insertUserSchema = createInsertSchema(users, {
+// 받을 필드를 고른다(pick). omit으로 빼면 나중에 추가된 role 같은 컬럼을 클라이언트가 채울 수 있다
+export const createUserSchema = createInsertSchema(users, {
   email: z.email(),
   name: z.string().min(2).max(50),
-}).omit({
+  password: z.string().min(8), // 평문 입력. 저장 전에 해시한다
+}).pick({ email: true, name: true, password: true });
+
+// 응답도 같은 이유로 pick. omit이면 새로 추가된 민감 컬럼이 그대로 나간다
+export const userResponseSchema = createSelectSchema(users).pick({
   id: true,
-  createdAt: true,
-  updatedAt: true,
+  email: true,
+  name: true,
 });
 
-export const selectUserSchema = createSelectSchema(users).omit({
-  password: true, // Response에서 제외
-});
-
-export type CreateUserInput = z.infer<typeof insertUserSchema>;
-export type UserPublic = z.infer<typeof selectUserSchema>;
+export type CreateUserInput = z.infer<typeof createUserSchema>;
+export type UserPublic = z.infer<typeof userResponseSchema>;
 ```
 
-> **주의**: `class-validator` 기반 DTO와 Zod schema 기반 DTO는 ValidationPipe에서 다르게 처리된다. NestJS `ValidationPipe`는 class-validator 전용이므로, Zod를 쓰려면 `ZodValidationPipe` (커뮤니티 라이브러리 `nestjs-zod`) 또는 커스텀 pipe가 필요하다. 프로젝트 일관성상 **class-validator를 기본으로 하고 Drizzle schema는 DB 타입 생성에만 쓰는 것이 단순**하다.
+Nest 12는 Zod schema를 내장 pipe로 검증한다:
+
+```typescript
+// main.ts: app.useGlobalPipes(new StandardSchemaValidationPipe()); — '@nestjs/common'에서 import
+@Post()
+create(@Body({ schema: createUserSchema }) dto: CreateUserInput) { /* ... */ }
+```
+
+> **주의**: `ValidationPipe`는 class-validator 전용이라 Zod schema를 검증하지 않는다. 커뮤니티 라이브러리 `nestjs-zod`는 peer가 Nest 10·11뿐이므로 11에서만 쓴다. 프로젝트 일관성상 **class-validator를 기본으로 하고 Drizzle schema는 DB 타입 생성에만 쓰는 것이 단순**하다.
 
 ## 안티패턴
 
@@ -520,7 +570,7 @@ await this.db.transaction(async (tx) => {
 });
 ```
 
-외부 API 호출은 transaction 밖에서 하고, 실패 시 compensating transaction으로 복구한다. 자세한 내용은 [../distributed-systems.md#idempotency-설계](../distributed-systems.md#idempotency-설계) 참조.
+외부 API 호출은 transaction 밖에서 하고, 실패 시 compensating transaction으로 복구한다. 메시지 발행은 같은 transaction에서 outbox에 insert한다. 자세한 내용은 [../distributed-systems.md#idempotency-설계](../distributed-systems.md#idempotency-설계) 참조.
 
 ### 4. Migration을 앱 부트스트랩에서 실행
 
@@ -536,7 +586,7 @@ await migrate(db, { migrationsFolder: './drizzle' });
 ```typescript
 // ❌ 프로세스 종료 시 open connection이 남음
 @Module({ providers: [ /* pool provider */ ] })
-export class DatabaseModule {}  // OnApplicationShutdown 없음
+export class DatabaseModule {}  // PoolLifecycleService 없음
 ```
 
 SIGTERM 시 pool.end()가 호출되지 않으면 connection leak이 발생한다. `PoolLifecycleService`를 반드시 구현하라.
@@ -562,7 +612,7 @@ drizzle(pool, { schema })
 - [./providers-di.md](./providers-di.md) — `useFactory`, Symbol 토큰, `@Global()`
 - [./architecture.md](./architecture.md) — Core module 배치
 - [./lifecycle-shutdown.md](./lifecycle-shutdown.md) — `enableShutdownHooks()` + pool.end()
-- [./testing.md](./testing.md) — DB 테스트 (transaction rollback)
+- [./testing.md](./testing.md#integration-테스트-실제-db) — DB 테스트, 테스트 DB 보호 장치
 - [./observability.md](./observability.md#custom-health-indicator) — Drizzle health indicator
 - [../distributed-systems.md#idempotency-설계](../distributed-systems.md#idempotency-설계) — 트랜잭션과 외부 API 호출 분리
 
@@ -572,6 +622,6 @@ drizzle(pool, { schema })
 - [Drizzle ORM — Getting Started with PostgreSQL](https://orm.drizzle.team/docs/get-started-postgresql) — `drizzle()` factory, `node-postgres` driver
 - [Drizzle ORM — Transactions](https://orm.drizzle.team/docs/transactions) — `db.transaction()`, isolation level, nested transaction (savepoint)
 - [Drizzle ORM — drizzle-kit CLI](https://orm.drizzle.team/docs/kit-overview) — `generate`, `migrate`, `push`, `studio` 명령
-- [nestjs-cls (GitHub)](https://github.com/Papooch/nestjs-cls) — AsyncLocalStorage 기반 CLS, `@Transactional()` plugin
+- [nestjs-cls — Drizzle ORM adapter](https://papooch.github.io/nestjs-cls/plugins/available-plugins/transactional/drizzle-orm-adapter) — `TransactionHost`, `@Transactional()`, isolation level 옵션
 - [node-postgres — Pool](https://node-postgres.com/apis/pool) — Pool 옵션 (min/max/idleTimeoutMillis 등)
 - [drizzle-zod](https://orm.drizzle.team/docs/zod) — `createInsertSchema`, `createSelectSchema`

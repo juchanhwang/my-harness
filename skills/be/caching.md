@@ -16,7 +16,7 @@
 가장 일반적인 패턴. 애플리케이션이 캐시를 직접 관리.
 
 ```typescript
-import Redis from 'ioredis';
+import { Redis } from 'ioredis';
 
 const redis = new Redis();
 
@@ -26,7 +26,7 @@ class CacheAside<T> {
     private readonly ttlSeconds: number = 300
   ) {}
 
-  async get(key: string, fetcher: () => Promise<T>): Promise<T> {
+  async get(key: string, fetcher: () => Promise<T | undefined>): Promise<T | undefined> {
     const cacheKey = `${this.prefix}:${key}`;
 
     // 1. 캐시 확인
@@ -51,20 +51,27 @@ class CacheAside<T> {
   }
 
   async invalidatePattern(pattern: string): Promise<void> {
-    const keys = await redis.keys(`${this.prefix}:${pattern}`);
-    if (keys.length > 0) {
-      await redis.del(...keys);
+    // KEYS는 전체 키를 훑는 동안 Redis를 멈춘다 → SCAN으로 나눠 찾는다
+    const stream = redis.scanStream({ match: `${this.prefix}:${pattern}`, count: 500 });
+    for await (const keys of stream as AsyncIterable<string[]>) {
+      if (keys.length > 0) await redis.unlink(...keys);
     }
   }
 }
 
-// 사용
-const userCache = new CacheAside<User>('user', 600);
+// 사용 — 필요한 컬럼만 캐싱한다. passwordHash 같은 비밀값은 넣지 않고, Date는 JSON을 거치면 문자열이 된다
+const userCache = new CacheAside<PublicUser>('user', 600);
 
-async function getUser(userId: string): Promise<User> {
-  return userCache.get(userId, () =>
-    db.query.users.findFirst({ where: eq(users.id, userId) })
-  );
+async function getUser(userId: string): Promise<PublicUser> {
+  const user = await userCache.get(userId, async () => {
+    const [row] = await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, userId));
+    return row;
+  });
+  if (!user) throw new NotFoundError('User', userId);
+  return user;
 }
 
 async function updateUser(userId: string, data: UpdateUserInput) {
@@ -75,12 +82,17 @@ async function updateUser(userId: string, data: UpdateUserInput) {
 
 ### Write-Through
 
-쓰기 시 캐시와 DB를 동시에 업데이트. 읽기 시 항상 캐시 히트 보장.
+쓰기 시 DB에 이어 캐시도 업데이트. 쓴 직후의 읽기가 캐시에서 나온다.
 
 ```typescript
 class WriteThrough<T> {
+  constructor(
+    private readonly prefix: string,
+    private readonly ttlSeconds: number = 300
+  ) {}
+
   async set(key: string, data: T, dbWriter: (data: T) => Promise<void>): Promise<void> {
-    // DB와 캐시를 동시에 업데이트
+    // DB가 먼저다. 둘은 원자적이지 않으므로 캐시 쓰기가 실패하면 TTL까지 옛 값이 남는다
     await dbWriter(data);
     await redis.setex(`${this.prefix}:${key}`, this.ttlSeconds, JSON.stringify(data));
   }
@@ -102,22 +114,45 @@ class WriteBehind {
     // Redis에 즉시 반영
     await redis.hincrby(`counter:${key}`, field, value);
 
-    // 비동기 DB 동기화 (debounced)
+    // 비동기 DB 동기화 — 5초 동안 들어온 증가분을 한 번에 반영
     await syncQueue.add(
       'sync-counter',
       { key, field },
       {
-        delay: 5000,                    // 5초 후 실행
-        jobId: `sync:${key}:${field}`,  // 중복 방지 (같은 키면 교체)
+        delay: 5000,
+        attempts: 5,
+        // 대기 중이면 새로 등록하지 않고, 실행 중이면 끝난 뒤 한 번 더 실행한다.
+        // jobId로 막으면 실행 중이거나 완료된 job이 남아 있을 때 새 요청이 버려진다
+        deduplication: { id: `sync-${key}-${field}`, keepLastIfActive: true },
+        removeOnComplete: true,
+        removeOnFail: { age: 86_400 },
       }
     );
   }
 }
 
+// 증가분이 아니라 현재 값을 저장한다 → 재시도해도 결과가 같다
+const syncWorker = new Worker('counter-sync', async (job) => {
+  const { key, field } = job.data;
+  const value = await redis.hget(`counter:${key}`, field);
+  if (value === null) return;
+
+  await db.insert(counters)
+    .values({ key, field, value: Number(value) })
+    .onConflictDoUpdate({
+      target: [counters.key, counters.field],
+      // Redis 값이 사라져 0부터 다시 세더라도 DB 값이 줄지 않게 한다
+      set: { value: sql`GREATEST(${counters.value}, excluded.value)` },
+    });
+}, { connection });
+syncWorker.on('error', (err) => console.error('Worker error:', err.message));
+
 // 조회수, 좋아요 등 높은 쓰기 빈도에 적합
 const viewCounter = new WriteBehind();
 await viewCounter.increment('post:123', 'views');
 ```
+
+> DB에 반영되기 전까지 원본은 Redis에만 있다. eviction이 있는 캐시용 인스턴스가 아니라 `noeviction` + AOF 인스턴스에 둔다.
 
 ## Cache Invalidation 전략
 
@@ -126,7 +161,7 @@ await viewCounter.increment('post:123', 'views');
 가장 단순. TTL 만료 시 자동 무효화.
 
 ```typescript
-await redis.setex('user:123', 300, data); // 5분 TTL
+await redis.setex('user:123', 300, JSON.stringify(data)); // 5분 TTL
 ```
 
 ### 2. Event-based
@@ -152,14 +187,15 @@ async function updateUserProfile(userId: string, data: ProfileUpdate) {
 캐시 키에 버전을 포함. 데이터 변경 시 버전만 올리면 이전 캐시는 자동 만료.
 
 ```typescript
-async function getUserWithVersion(userId: string) {
-  const version = await redis.get(`user:${userId}:version`) || '1';
+async function getUserWithVersion(userId: string): Promise<PublicUser> {
+  // 첫 INCR의 결과가 1이므로 기본값은 0이어야 한다. '1'이면 첫 무효화가 효과가 없다
+  const version = (await redis.get(`user:${userId}:version`)) ?? '0';
   const cacheKey = `user:${userId}:v${version}`;
 
   const cached = await redis.get(cacheKey);
   if (cached) return JSON.parse(cached);
 
-  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  const user = await findPublicUser(userId); // 없으면 NotFoundError
   await redis.setex(cacheKey, 3600, JSON.stringify(user));
   return user;
 }
@@ -176,30 +212,36 @@ async function invalidateUserCache(userId: string) {
 ### Mutex Lock (Single Flight)
 
 ```typescript
+// 토큰을 비교해 자기 락만 푸는 DistributedLock — distributed-systems.md 「Distributed Locks」
+const lock = new DistributedLock();
+
+// 값이 없으면 fetcher는 undefined 대신 null을 돌려준다 (undefined는 JSON으로 저장할 수 없다)
 async function getWithMutex<T>(
   key: string,
   ttl: number,
   fetcher: () => Promise<T>
 ): Promise<T> {
-  const cached = await redis.get(key);
-  if (cached) return JSON.parse(cached);
+  const deadline = Date.now() + 3000; // 대기 상한
 
-  const lockKey = `lock:${key}`;
-  const acquired = await redis.set(lockKey, '1', 'EX', 10, 'NX');
+  while (Date.now() < deadline) {
+    const cached = await redis.get(key);
+    if (cached !== null) return JSON.parse(cached);
 
-  if (acquired) {
-    try {
-      const data = await fetcher();
-      await redis.setex(key, ttl, JSON.stringify(data));
-      return data;
-    } finally {
-      await redis.del(lockKey);
+    const token = await lock.acquire(key, 10_000);
+    if (token) {
+      try {
+        const data = await fetcher();
+        await redis.setex(key, ttl, JSON.stringify(data));
+        return data;
+      } finally {
+        await lock.release(key, token);
+      }
     }
-  } else {
     // Lock 획득 실패 → 잠시 대기 후 재시도
     await new Promise((r) => setTimeout(r, 100));
-    return getWithMutex(key, ttl, fetcher);
   }
+
+  return fetcher(); // 상한을 넘으면 캐시 없이 조회한다
 }
 ```
 
@@ -222,7 +264,9 @@ async function getWithSWR<T>(
 
     if (Date.now() > expiresAt) {
       // 만료됨 → 백그라운드에서 갱신, stale 데이터 반환
-      refreshInBackground(key, ttl, staleTtl, fetcher);
+      refreshInBackground(key, ttl, staleTtl, fetcher).catch((err) => {
+        console.error('Cache refresh failed:', err); // 잡지 않으면 unhandled rejection으로 프로세스가 죽는다
+      });
     }
 
     return data;
@@ -234,12 +278,26 @@ async function getWithSWR<T>(
   return fresh;
 }
 
+async function refreshInBackground<T>(
+  key: string,
+  ttl: number,
+  staleTtl: number,
+  fetcher: () => Promise<T>
+) {
+  // 한 요청만 갱신한다. 락을 풀지 않으므로 실패해도 10초에 한 번만 다시 시도한다
+  if (!(await lock.acquire(`refresh:${key}`, 10_000))) return;
+  await setWithSWR(key, await fetcher(), ttl, staleTtl);
+}
+
 async function setWithSWR<T>(key: string, data: T, ttl: number, staleTtl: number) {
-  await redis.hset(key, {
-    data: JSON.stringify(data),
-    expiresAt: (Date.now() + ttl * 1000).toString(),
-  });
-  await redis.expire(key, ttl + staleTtl); // stale 기간 포함한 전체 TTL
+  await redis
+    .multi() // 사이에 죽어도 만료 없는 키가 남지 않게 한다
+    .hset(key, {
+      data: JSON.stringify(data),
+      expiresAt: (Date.now() + ttl * 1000).toString(),
+    })
+    .expire(key, ttl + staleTtl) // stale 기간 포함한 전체 TTL
+    .exec();
 }
 ```
 
@@ -250,7 +308,7 @@ async function setWithSWR<T>(key: string, data: T, ttl: number, staleTtl: number
 ```typescript
 import { LRUCache } from 'lru-cache';
 
-class MultiLevelCache<T> {
+class MultiLevelCache<T extends {}> {
   private l1: LRUCache<string, T>;
 
   constructor(
@@ -264,7 +322,7 @@ class MultiLevelCache<T> {
     });
   }
 
-  async get(key: string, fetcher: () => Promise<T>): Promise<T> {
+  async get(key: string, fetcher: () => Promise<T | undefined>): Promise<T | undefined> {
     const fullKey = `${this.prefix}:${key}`;
 
     // L1 확인
@@ -281,12 +339,15 @@ class MultiLevelCache<T> {
 
     // DB에서 조회
     const data = await fetcher();
+    if (data === undefined) return undefined;
     this.l1.set(fullKey, data);
     await redis.setex(fullKey, this.l2TtlSeconds, JSON.stringify(data));
 
     return data;
   }
 
+  // L1은 이 프로세스에서만 지워진다. 다른 인스턴스는 L1 TTL까지 옛 값을 쓴다.
+  // 그 시간이 문제면 L1 TTL을 줄이거나 Redis Pub/Sub으로 무효화를 알린다
   async invalidate(key: string): Promise<void> {
     const fullKey = `${this.prefix}:${key}`;
     this.l1.delete(fullKey);
@@ -312,19 +373,20 @@ const config = await configCache.get('global', () =>
 ```typescript
 import { createHash } from 'crypto';
 
-app.get('/api/products/:id', async (request, reply) => {
-  const product = await getProduct(request.params.id);
-  const etag = createHash('md5').update(JSON.stringify(product)).digest('hex');
+app.get<{ Params: { id: string } }>('/api/products/:id', async (request, reply) => {
+  const product = await getProduct(request.params.id); // 없으면 NotFoundError
+  const etag = `"${createHash('sha256').update(JSON.stringify(product)).digest('hex')}"`;
+
+  // 304에도 같은 헤더를 보낸다
+  reply
+    .header('ETag', etag)
+    .header('Cache-Control', 'private, max-age=0, must-revalidate');
 
   // 클라이언트가 보낸 ETag과 비교
-  if (request.headers['if-none-match'] === `"${etag}"`) {
+  if (request.headers['if-none-match'] === etag) {
     return reply.status(304).send(); // Not Modified
   }
-
-  reply
-    .header('ETag', `"${etag}"`)
-    .header('Cache-Control', 'private, max-age=0, must-revalidate')
-    .send(product);
+  return reply.send(product);
 });
 ```
 
@@ -334,23 +396,23 @@ app.get('/api/products/:id', async (request, reply) => {
 // 정적 데이터 — 오래 캐싱
 app.get('/api/countries', async (request, reply) => {
   const countries = await getCountries();
-  reply
+  return reply
     .header('Cache-Control', 'public, max-age=86400, s-maxage=86400') // 24h
     .send(countries);
 });
 
-// 사용자별 데이터 — 캐싱 제한
-app.get('/api/me/profile', async (request, reply) => {
-  const profile = await getProfile(request.userId);
-  reply
+// 사용자별 데이터 — 캐싱 제한 (public이면 CDN이 남의 응답을 돌려줄 수 있다)
+app.get('/api/me/profile', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const profile = await getProfile(request.user.sub);
+  return reply
     .header('Cache-Control', 'private, max-age=60') // 1분
     .send(profile);
 });
 
 // 민감 데이터 — 캐싱 금지
-app.get('/api/me/payment-methods', async (request, reply) => {
-  const methods = await getPaymentMethods(request.userId);
-  reply
+app.get('/api/me/payment-methods', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const methods = await getPaymentMethods(request.user.sub);
+  return reply
     .header('Cache-Control', 'no-store')
     .send(methods);
 });
@@ -373,6 +435,7 @@ app.get('/api/me/payment-methods', async (request, reply) => {
 3. **Serialization 비용**: 큰 객체는 캐싱 전에 필요한 필드만 추출
 4. **메모리 관리**: L1 캐시는 반드시 LRU + max size 제한
 5. **모니터링**: hit rate, miss rate, eviction rate 추적
+6. **캐시와 BullMQ는 다른 Redis 인스턴스**: 캐시는 `maxmemory` + `allkeys-lru`(또는 `allkeys-lfu`), 큐는 `noeviction`이 필요하다 ([message-queues.md](message-queues.md#운영-필수-설정))
 
 ---
 

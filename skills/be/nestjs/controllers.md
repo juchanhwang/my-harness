@@ -1,6 +1,6 @@
 # NestJS Controllers
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic REST 설계 원칙(리소스 중심, HTTP method, status code, RFC 9457)은 [../api-design.md](../api-design.md)를 참조하라.
 
 ## 목차
@@ -124,6 +124,17 @@ export class CatsController {
 }
 ```
 
+12부터는 순서 실수를 시작할 때 잡을 수 있다(11에는 없는 옵션이다):
+
+```typescript
+const app = await NestFactory.create(AppModule, {
+  // 같은 라우트가 두 번 등록되면 시작을 멈추고, 앞 라우트에 가려진 라우트는 경고한다
+  routeConflictPolicy: { duplicate: 'error', shadow: 'warn' },
+});
+```
+
+여러 controller에 걸쳐 순서를 맞추기 어려우면 `routeResolutionStrategy: 'specificity'`를 쓴다. 선언 순서와 관계없이 static 경로를 parameterized 경로보다 먼저 등록한다.
+
 ## Route Parameter Decorators
 
 공식 문서가 제공하는 전체 목록 (Express/Fastify 공통):
@@ -230,14 +241,14 @@ findAll(): Promise<Cat[]> {
 
 ### Library-specific (주의 필요)
 
-`@Res()`를 주입해 직접 응답 객체를 조작. Interceptor, `@HttpCode`, `@Header` 모두 무효화된다.
+`@Res()`를 주입해 직접 응답 객체를 조작. Nest가 반환값을 응답으로 쓰지 않으므로 interceptor의 응답 변환(`map`, 직렬화, 캐시)이 적용되지 않는다.
 
 ```typescript
-import { Response } from 'express';
+import type { Response } from 'express'; // 데코레이터가 붙은 파라미터의 타입이라 import type이어야 한다(isolatedModules)
 
 @Get()
 findAll(@Res() res: Response): void {
-  res.status(200).json([]); // Nest 기능 우회
+  res.status(200).json([]); // Nest의 응답 처리 우회
 }
 ```
 
@@ -320,8 +331,8 @@ import type { FastifyRequest } from 'fastify';
 
 app.enableVersioning({
   type: VersioningType.CUSTOM,
-  extractor: (request: FastifyRequest): string[] =>
-    [String(request.headers['custom-versioning-field'] ?? '')]
+  extractor: (request: unknown): string[] => // 인자 타입은 unknown이다. adapter에 맞는 타입으로 좁힌다
+    [String((request as FastifyRequest).headers['custom-versioning-field'] ?? '')]
       .flatMap((v) => v.split(','))
       .filter(Boolean)
       .sort()
@@ -352,21 +363,40 @@ export class CatsController {
 
 ## Guards, Interceptors, Pipes 적용
 
-Controller 또는 handler 레벨에서 각 컴포넌트를 적용할 수 있다. Scope 순서: **Global → Controller → Handler** (좁을수록 우선).
+Controller 또는 handler 레벨에서 각 컴포넌트를 적용할 수 있다. **Global → Controller → Handler** 순서로 모두 실행된다. 좁은 범위에 붙인 것이 넓은 범위의 것을 대신하지 않으므로, 전역 guard를 핸들러의 `@UseGuards`로 끌 수 없다.
 
 ```typescript
 import { UseGuards, UseInterceptors, UsePipes } from '@nestjs/common';
 
 @Controller('cats')
-@UseGuards(JwtAuthGuard, RolesGuard) // 컨트롤러 전체
-@UseInterceptors(LoggingInterceptor)
+@UseInterceptors(LoggingInterceptor) // 컨트롤러 전체
 export class CatsController {
   @Post()
-  @UseGuards(RateLimitGuard) // 이 핸들러만 추가
+  @UseGuards(MaintenanceGuard) // 이 핸들러에만 추가. 전역 guard 다음에 실행된다
   @UsePipes(new ValidationPipe({ whitelist: true }))
   create(@Body() dto: CreateCatDto): Promise<Cat> {
     return this.catsService.create(dto);
   }
+}
+```
+
+**인증·인가 guard는 라우트마다 붙이지 않는다.** `JwtAuthGuard`와 `RolesGuard`를 `APP_GUARD`로 한 번 등록하고, 라우트에는 예외와 필요한 역할만 표시한다. 하나씩 붙이면 빠뜨린 라우트가 조용히 공개된다. 구현은 [./security.md](./security.md#전역-jwtauthguard와-rolesguard)에 있다.
+
+```typescript
+import { CurrentUser, Public, Roles } from '../../common/auth/auth-user';
+
+@Controller('cats')
+export class CatsController {
+  @Public() // 토큰 없이 접근
+  @Get('featured')
+  findFeatured(): Promise<Cat[]> { /* ... */ }
+
+  @Roles('admin') // super_admin도 통과, user는 403
+  @Get('stats')
+  stats(): Promise<CatStats> { /* ... */ }
+
+  @Get('mine') // 표시가 없으면 로그인 필요
+  findMine(@CurrentUser('id') userId: string): Promise<Cat[]> { /* ... */ }
 }
 ```
 
@@ -439,54 +469,55 @@ import {
   Patch,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import { CatsService } from './cats.service';
 import { CreateCatDto } from './dto/create-cat.dto';
 import { UpdateCatDto } from './dto/update-cat.dto';
 import { ListCatsQuery } from './dto/list-cats.query';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/auth/auth-user';
 import type { Cat, PaginatedCats } from './cat.types';
 
+// 로그인 여부는 전역 JwtAuthGuard가 확인한다(./security.md)
 @Controller({ path: 'cats', version: '1' })
-@UseGuards(JwtAuthGuard)
 export class CatsController {
   constructor(private readonly catsService: CatsService) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(@Body() dto: CreateCatDto): Promise<Cat> {
-    return this.catsService.create(dto);
+  create(@Body() dto: CreateCatDto, @CurrentUser('id') userId: string): Promise<Cat> {
+    return this.catsService.create(dto, userId);
   }
 
   @Get()
-  findAll(@Query() query: ListCatsQuery): Promise<PaginatedCats> {
-    return this.catsService.findAll(query);
+  findAll(@Query() query: ListCatsQuery, @CurrentUser('id') userId: string): Promise<PaginatedCats> {
+    return this.catsService.findAll(query, userId);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Cat> {
-    return this.catsService.findOne(id);
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string): Promise<Cat> {
+    return this.catsService.findOne(id, userId);
   }
 
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCatDto,
+    @CurrentUser('id') userId: string,
   ): Promise<Cat> {
-    return this.catsService.update(id, dto);
+    return this.catsService.update(id, dto, userId);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.catsService.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string): Promise<void> {
+    return this.catsService.remove(id, userId);
   }
 }
 ```
 
 **주목할 점**:
 
+- `@CurrentUser('id') userId` — 로그인만 확인하면 남의 리소스도 ID만 알면 고치고 지울 수 있다. 서비스가 `userId`를 조회·수정·삭제 조건에 함께 넣고, 해당 행이 없으면 404를 낸다 ([./security.md](./security.md#소유권을-조건에-넣는-조회)). `userId`를 body나 query로 받지 않는다.
 - `ParseUUIDPipe` — built-in pipe로 `id`가 유효한 UUID인지 검증. 실패 시 400 반환.
 - `@HttpCode(HttpStatus.NO_CONTENT)` — DELETE 는 204가 RFC 권장 ([../api-design.md#2-http-methods--status-codes](../api-design.md#2-http-methods--status-codes) 참조).
 - `@Query() query: ListCatsQuery` — DTO 클래스로 타입 안전성 + ValidationPipe 자동 적용.
@@ -517,7 +548,7 @@ findAll(@Res() res: Response): void {
 }
 ```
 
-Interceptor, global filter, transform 모두 무효가 된다. 정말 필요한 경우만 `passthrough: true`로.
+interceptor의 응답 변환과 직렬화가 적용되지 않아, `@Exclude`로 숨긴 필드가 그대로 나갈 수 있다(예외는 전역 filter가 그대로 처리한다). 정말 필요한 경우만 `passthrough: true`로.
 
 ### 3. Interface로 DTO 선언
 
@@ -544,7 +575,7 @@ findOne() {}
 search() {} // 도달 불가
 ```
 
-static 먼저, parameterized 나중에.
+static 먼저, parameterized 나중에. 12에서는 `routeConflictPolicy`로 시작할 때 확인한다([라우트 순서 경고](#라우트-순서-경고)).
 
 ### 5. Controller에 `providers`로 service가 아닌 값 주입
 
@@ -568,12 +599,13 @@ app.enableVersioning({ type: VersioningType.URI });
 // → GET /api/v1/cats  (OK)
 ```
 
-순서를 바꾸거나, controller에 `/api`를 또 넣으면 `/api/v1/api/cats`가 된다. 공식 문서의 설명을 따라 global prefix만 `setGlobalPrefix`로 관리하라.
+controller에 `/api`를 또 넣으면 `/api/v1/api/cats`가 된다. prefix는 `setGlobalPrefix`에서만 관리하라. 두 메서드의 호출 순서는 결과에 영향을 주지 않는다.
 
 ## Related
 
 - [../api-design.md](../api-design.md) — REST 원칙, HTTP method/status, RFC 9457, versioning 전략
 - [./request-lifecycle.md](./request-lifecycle.md) — Guards/Interceptors/Pipes 실행 순서
+- [./security.md](./security.md) — 전역 guard, `@Public`·`@Roles`·`@CurrentUser`, 소유권 조회
 - [./validation.md](./validation.md) — DTO + ValidationPipe
 - [./error-handling.md](./error-handling.md) — HttpException, 전역 filter
 - [./swagger.md](./swagger.md) — controller/route 문서화

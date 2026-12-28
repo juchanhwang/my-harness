@@ -1,6 +1,6 @@
 # NestJS Swagger (OpenAPI)
 
-> 이 파일은 **NestJS 11 + `@nestjs/swagger`** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12 + `@nestjs/swagger` 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic API 설계 원칙(RESTful URL, HTTP method, versioning)은 [../api-design.md](../api-design.md)에 정식 정의가 있다.
 
 ## 목차
@@ -25,9 +25,10 @@
 
 ```bash
 npm i @nestjs/swagger
+npm i @fastify/static  # Fastify adapter일 때만 — Swagger UI 정적 파일 제공
 ```
 
-공식 문서의 부트스트랩 코드 (`main.ts`):
+공식 문서의 부트스트랩을 따른 `main.ts`:
 
 ```typescript
 import { NestFactory } from '@nestjs/core';
@@ -46,21 +47,24 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  const config = new DocumentBuilder()
-    .setTitle('My API')
-    .setDescription('Production API for X service')
-    .setVersion('1.0.0')
-    .addBearerAuth() // JWT
-    .addTag('users', 'User management endpoints')
-    .addTag('orders', 'Order endpoints')
-    .build();
+  // 문서 경로에는 guard가 적용되지 않는다. production에서 열려면 아래 「접근 경로」를 따른다
+  if (process.env.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('My API')
+      .setDescription('Production API for X service')
+      .setVersion('1.0.0')
+      .addBearerAuth() // JWT
+      .addTag('users', 'User management endpoints')
+      .addTag('orders', 'Order endpoints')
+      .build();
 
-  const documentFactory = () => SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, documentFactory, {
-    swaggerOptions: {
-      persistAuthorization: true, // 새로고침 후에도 토큰 유지
-    },
-  });
+    const documentFactory = () => SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('docs', app, documentFactory, {
+      swaggerOptions: {
+        persistAuthorization: true, // 새로고침 후에도 토큰 유지(localStorage에 저장되므로 개발 환경에서만)
+      },
+    });
+  }
 
   await app.listen(process.env.PORT ?? 3000);
 }
@@ -73,19 +77,23 @@ bootstrap();
 
 ### 접근 경로
 
-- `http://localhost:3000/api` — Swagger UI
-- `http://localhost:3000/api-json` — JSON 정의 (client SDK 생성용)
-- `http://localhost:3000/api-yaml` — YAML 정의
+- `http://localhost:3000/docs` — Swagger UI
+- `http://localhost:3000/docs-json` — JSON 정의 (client SDK 생성용)
+- `http://localhost:3000/docs-yaml` — YAML 정의
 
-Production에서는 Swagger UI를 **인증 뒤에 숨기거나 공개 제외**하는 것이 좋다.
+Production에서는 `setup()`을 부르지 않는 것이 기본이다. 열어야 하면 **세 경로 모두에** 미들웨어를 건다:
 
 ```typescript
-if (process.env.NODE_ENV !== 'production') {
-  SwaggerModule.setup('api', app, documentFactory);
-}
+// docsAuth: Basic 인증이나 사내 SSO를 확인하는 미들웨어. setup()보다 먼저 등록해야 실행된다
+app.use(['/docs', '/docs-json', '/docs-yaml'], docsAuth);
+SwaggerModule.setup('docs', app, documentFactory);
 ```
 
-> **Fastify + Helmet CSP 주의** (공식 경고):
+- **guard로는 막을 수 없다.** Swagger 경로는 controller가 아니라서 `APP_GUARD`로 등록한 전역 guard도 실행되지 않는다.
+- **`/docs`만 막으면 부족하다.** `/docs-json`과 `/docs-yaml`로 전체 API 정의를 그대로 받을 수 있다.
+- **경로를 `api`로 두지 않는다.** 글로벌 prefix가 `/api`면 `app.use('/api', docsAuth)`가 API 전체에 걸린다.
+
+> **Helmet CSP 주의**: 12.1의 `app.useSecurityHeaders()`는 기본 CSP 그대로 Swagger UI가 동작한다. Fastify에 `helmet`을 직접 등록했고 UI가 CSP에 막힐 때만 아래처럼 푼다 (공식 경고). `'unsafe-inline'`이 앱의 모든 응답에 걸리므로 문서를 여는 환경에서만 적용한다.
 >
 > ```typescript
 > app.register(helmet, {
@@ -94,7 +102,7 @@ if (process.env.NODE_ENV !== 'production') {
 >       defaultSrc: [`'self'`],
 >       styleSrc: [`'self'`, `'unsafe-inline'`],
 >       imgSrc: [`'self'`, 'data:', 'validator.swagger.io'],
->       scriptSrc: [`'self'`, `https: 'unsafe-inline'`],
+>       scriptSrc: [`'self'`, 'https:', `'unsafe-inline'`],
 >     },
 >   },
 > });
@@ -195,8 +203,9 @@ tags!: string[];
 
 // Enum with reusable schema
 enum UserRole {
-  Admin = 'Admin',
-  User = 'User',
+  User = 'user',
+  Admin = 'admin',
+  SuperAdmin = 'super_admin',
 }
 
 @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
@@ -283,25 +292,45 @@ findOne(@Param('id') id: string): Promise<UserResponseDto> { /* ... */ }
 
 ### `@ApiQuery`, `@ApiParam`
 
+쿼리가 둘 이상이면 DTO로 받는다. DTO의 `@ApiPropertyOptional`이 그대로 쿼리 파라미터 문서가 되므로 `@ApiQuery`를 따로 쓰지 않아도 된다:
+
 ```typescript
+export class ListUsersQuery {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 20;
+
+  @ApiPropertyOptional({ enum: UserRole, enumName: 'UserRole', description: 'Filter by role' })
+  @IsOptional()
+  @IsEnum(UserRole)
+  role?: UserRole;
+}
+
 @Get()
-@ApiQuery({ name: 'page', type: Number, required: false, example: 1 })
-@ApiQuery({ name: 'limit', type: Number, required: false, example: 20 })
-@ApiQuery({
-  name: 'role',
-  enum: UserRole,
-  required: false,
-  description: 'Filter by role',
-})
-findAll(
-  @Query('page') page = 1,
-  @Query('limit') limit = 20,
-  @Query('role') role?: UserRole,
-) {}
+findAll(@Query() query: ListUsersQuery) {}
+```
+
+`@Query('page') page = 1`처럼 하나씩 받으면 타입 표기가 없어 값이 문자열로 남고(`page + 1`이 `"21"`), `@ApiQuery`에 적은 타입과 상한은 문서일 뿐 검증되지 않아 `limit=1000000`도 통과한다.
+
+단일 파라미터:
+
+```typescript
+@Get('search')
+@ApiQuery({ name: 'q', type: String, required: true, example: 'alice' })
+search(@Query('q') q: string) {}
 
 @Get(':id')
 @ApiParam({ name: 'id', type: String, format: 'uuid', description: 'User ID' })
-findOne(@Param('id') id: string) {}
+findOne(@Param('id', ParseUUIDPipe) id: string) {}
 ```
 
 ### `@ApiBody`
@@ -309,8 +338,13 @@ findOne(@Param('id') id: string) {}
 ```typescript
 @Post('bulk')
 @ApiBody({ type: [CreateUserDto], description: 'Array of users to create' })
-createBulk(@Body() users: CreateUserDto[]) {}
+createBulk(
+  @Body(new ParseArrayPipe({ items: CreateUserDto, whitelist: true, forbidNonWhitelisted: true }))
+  users: CreateUserDto[],
+) {}
 ```
+
+`@Body() users: CreateUserDto[]`만 쓰면 문서는 맞게 나오지만 전역 `ValidationPipe`가 배열 요소를 검증하지 않아 `isAdmin: true`가 그대로 들어온다. 길이 상한은 [./validation.md](./validation.md#array-검증--parsearraypipe)를 따른다.
 
 공식 문서 인용: *"Since TypeScript does not store metadata about generics or interfaces, when you use them in your DTOs, SwaggerModule may not be able to properly generate model definitions at runtime."* 배열은 반드시 `type: [Dto]` 형태로 명시.
 
@@ -447,7 +481,8 @@ export class PaginatedDto<T> {
 ```
 
 ```typescript
-// usage
+// usage — getSchemaPath는 경로 문자열만 만든다. ApiExtraModels로 등록하지 않으면 $ref가 가리킬 스키마가 없다
+@ApiExtraModels(PaginatedDto, UserResponseDto)
 @ApiOkResponse({
   schema: {
     allOf: [
@@ -478,18 +513,24 @@ app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 버전별로 **별도 Swagger document**를 원한다면:
 
 ```typescript
-for (const version of ['1', '2'] as const) {
+const versions = [
+  { version: '1', include: [UsersV1Module, OrdersV1Module] },
+  { version: '2', include: [UsersV2Module] },
+];
+
+for (const { version, include } of versions) {
   const config = new DocumentBuilder()
     .setTitle(`My API v${version}`)
     .setVersion(version)
     .build();
 
-  const doc = SwaggerModule.createDocument(app, config, {
-    include: [], // 각 버전의 module만 선택적으로
-  });
-  SwaggerModule.setup(`api/v${version}`, app, doc);
+  // include는 module 단위다. 빈 배열은 필터가 아니라 전체 포함이라 모든 버전이 섞인다
+  const doc = SwaggerModule.createDocument(app, config, { include });
+  SwaggerModule.setup(`docs/v${version}`, app, doc);
 }
 ```
+
+한 module에 v1·v2 controller가 함께 있으면 `include`로 나눌 수 없다. 버전별로 module을 나눈다.
 
 ## CLI Plugin
 
@@ -554,11 +595,11 @@ findOne() {}
 ### 3. Production에 Swagger UI 공개
 
 ```typescript
-// ❌ 프로덕션에서 전체 API 구조가 노출
-SwaggerModule.setup('api', app, doc);
+// ❌ 프로덕션에서 전체 API 구조가 노출. 전역 guard가 있어도 막히지 않는다
+SwaggerModule.setup('docs', app, doc);
 ```
 
-Production에서는 조건부로 비활성화하거나 auth 뒤에 숨겨라.
+Production에서는 조건부로 비활성화하거나, `setup()` 전에 세 경로 모두 인증 미들웨어를 걸어라 ([접근 경로](#접근-경로)).
 
 ### 4. Enum을 `enumName` 없이 여러 DTO에서 사용
 
@@ -582,16 +623,21 @@ items!: Item[];
 
 ### 6. `operationId` 충돌
 
+기본 operationId는 `UsersController_findAll_v1`처럼 controller·메서드·버전을 모두 담아 충돌하지 않는다. 충돌은 이름을 짧게 만들려고 factory를 바꿀 때 생긴다.
+
 ```typescript
 // ❌ 두 controller에 findAll 메서드가 있으면 operationId 중복 → 클라이언트 SDK 생성 실패
+const options: SwaggerDocumentOptions = {
+  operationIdFactory: (_controllerKey, methodKey) => methodKey,
+};
 ```
 
-`SwaggerDocumentOptions.operationIdFactory`로 controller 이름을 포함시키거나 `@ApiOperation({ operationId: 'users.findAll' })`로 명시하라.
+`operationIdFactory`에 controller 이름과 버전을 포함시키거나 `@ApiOperation({ operationId: 'users.findAll' })`로 명시하라.
 
 ```typescript
 const options: SwaggerDocumentOptions = {
-  operationIdFactory: (controllerKey, methodKey) =>
-    `${controllerKey.replace('Controller', '').toLowerCase()}.${methodKey}`,
+  operationIdFactory: (controllerKey, methodKey, version) =>
+    [controllerKey.replace('Controller', '').toLowerCase(), methodKey, version].filter(Boolean).join('.'),
 };
 ```
 
@@ -610,6 +656,7 @@ Response DTO에서는 민감 필드를 아예 제거하거나 `@ApiHideProperty(
 - [../api-design.md](../api-design.md) — RESTful 설계, HTTP method, RFC 9457
 - [./validation.md](./validation.md) — DTO + class-validator (swagger와 함께)
 - [./controllers.md](./controllers.md) — controller/route 정의
+- [./security.md](./security.md) — API 인증·인가, 보안 헤더
 - [./error-handling.md](./error-handling.md) — RFC 9457 Problem Details 응답 스키마
 - [../fastify/api-design.md](../fastify/api-design.md) — Fastify `@fastify/swagger` 비교
 

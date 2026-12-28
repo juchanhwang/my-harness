@@ -34,10 +34,12 @@ Node.js event loop는 libuv 위에서 동작하며, 6개 phase를 순환한다.
 │  └─────────────┬─────────────┘
 └─────────────────┘
 
-각 phase 사이: microtask queue 실행
+콜백 하나가 끝날 때마다 (phase와 무관): microtask queue 실행
   1. process.nextTick() — 최우선
   2. Promise.then() — 그 다음
 ```
+
+> Node.js 20(libuv 1.45)부터 timers는 loop에 들어가기 전에 한 번 실행되고, 이후 매 반복에서는 poll phase **뒤에** 실행된다([문서](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick)). 그림의 순서에 기대어 timer와 I/O 콜백의 선후를 가정하지 않는다.
 
 ### Phase 별 동작
 
@@ -50,17 +52,16 @@ setTimeout(() => console.log('timer 2'), 0);
 setImmediate(() => console.log('immediate 1'));
 setImmediate(() => console.log('immediate 2'));
 
-// microtask (phase 사이에 실행)
+// microtask (현재 작업이 끝나는 즉시 실행)
 process.nextTick(() => console.log('nextTick'));
 Promise.resolve().then(() => console.log('promise'));
 
-// 실행 순서:
-// nextTick
-// promise
-// timer 1
-// timer 2
-// immediate 1
-// immediate 2
+// 보장되는 순서:
+// - CommonJS: nextTick → promise → (timer / immediate)
+// - ESM: promise → nextTick → (timer / immediate)
+//   ESM 본문은 이미 microtask 안에서 실행되므로 남은 promise가 먼저 비워진다
+// - timer 1 → timer 2, immediate 1 → immediate 2
+// timer와 immediate 중 어느 쪽이 먼저인지는 메인 모듈에서 정해져 있지 않다 (아래 절)
 ```
 
 ### setTimeout vs setImmediate
@@ -87,28 +88,35 @@ libuv는 비동기 I/O를 위한 C 라이브러리. 플랫폼별 I/O multiplexin
 * 네트워크 I/O: OS 커널이 비동기 처리 (thread pool 사용 안 함)
 * 파일 I/O, DNS lookup, crypto: thread pool 사용 (기본 4개 스레드)
 
-```typescript
-// Thread pool 크기 조절
-process.env.UV_THREADPOOL_SIZE = '8'; // 최대 1024
+```bash
+# Thread pool 크기 조절 (최대 1024): 프로세스를 시작할 때 환경 변수로 준다.
+# 코드 안에서 process.env.UV_THREADPOOL_SIZE를 바꾸면 pool이 이미 만들어진 뒤라 적용이 보장되지 않는다.
+UV_THREADPOOL_SIZE=8 node server.js
+```
 
-// Thread pool을 사용하는 작업들:
+```typescript
+// Thread pool을 사용하는 작업들 (비동기 API):
 // - fs.* (파일 시스템)
 // - dns.lookup() (dns.resolve()는 c-ares로 비동기)
-// - crypto.pbkdf2(), crypto.randomBytes()
+// - crypto.pbkdf2(), crypto.scrypt(), crypto.randomBytes()
 // - zlib.*
 
-// Thread pool 병목 확인
+// 이벤트 루프 지연과 thread pool 대기를 따로 잰다
+import { stat } from 'node:fs/promises';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 const h = monitorEventLoopDelay({ resolution: 20 });
 h.enable();
 
-setInterval(() => {
+setInterval(async () => {
+  const startedAt = performance.now();
+  await stat('.'); // 원래 1ms 안에 끝나는 thread pool 작업
   console.log({
-    min: h.min / 1e6,      // ms
-    max: h.max / 1e6,
-    mean: h.mean / 1e6,
-    p99: h.percentile(99) / 1e6,
+    // 높으면: 메인 스레드에서 도는 동기 코드가 원인
+    loopP99: h.percentile(99) / 1e6, // ms
+    loopMax: h.max / 1e6,
+    // loop 지연은 낮은데 이 값만 높으면: thread pool이 밀렸다
+    threadPoolMs: performance.now() - startedAt,
   });
   h.reset();
 }, 5000);
@@ -127,16 +135,19 @@ if (isMainThread) {
   // 메인 스레드
   function runWorker(data: unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const worker = new Worker(__filename, { workerData: data });
-      worker.on('message', resolve);
-      worker.on('error', reject);
-      worker.on('exit', (code) => {
-        if (code !== 0) reject(new Error(`Worker exited with code ${code}`));
+      // CommonJS로 빌드하면 import.meta.url 대신 __filename
+      const worker = new Worker(new URL(import.meta.url), { workerData: data });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      // 응답 없이 code 0으로 끝나도 reject해야 요청이 영원히 대기하지 않는다 (응답한 뒤면 무시된다)
+      worker.once('exit', (code) => {
+        reject(new Error(`Worker exited with code ${code} before responding`));
       });
     });
   }
 
   // CPU-intensive 작업을 worker로 오프로드
+  // 요청마다 스레드를 만들므로 동시 요청이 많으면 아래 Worker Thread Pool을 쓴다
   app.post('/api/reports/generate', async (request, reply) => {
     const result = await runWorker({
       type: 'generate-report',
@@ -150,76 +161,126 @@ if (isMainThread) {
   const { type, data } = workerData;
 
   switch (type) {
-    case 'generate-report':
+    case 'generate-report': {
       const report = heavyComputation(data);
       parentPort!.postMessage(report);
       break;
+    }
   }
 }
 ```
 
 ### Worker Thread Pool
 
+실무에서는 죽은 워커 교체·대기열 상한·취소가 들어 있는 [piscina](https://github.com/piscinajs/piscina)를 쓴다.
+
+```typescript
+import { Piscina } from 'piscina';
+
+const pool = new Piscina({
+  // default export 함수가 작업을 처리하는 파일 (빌드 결과물 경로)
+  filename: new URL('./report.worker.js', import.meta.url).href,
+  maxThreads: 4,
+  maxQueue: 100,        // 넘으면 즉시 reject → 503으로 응답
+  idleTimeout: 30_000,
+});
+
+// 상한 시간을 넘기면 작업을 취소하고 워커를 교체한다
+const report = await pool.run(data, { signal: AbortSignal.timeout(30_000) });
+
+await pool.close(); // graceful shutdown에서 호출
+```
+
+직접 만든다면 워커가 죽었을 때를 반드시 처리한다. 처리하지 않으면 죽은 워커 자리만큼 작업이 영원히 대기한다.
+
 ```typescript
 import { Worker } from 'node:worker_threads';
-import { AsyncResource } from 'node:async_hooks';
+
+interface Job {
+  task: unknown;
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+}
 
 class WorkerPool {
-  private workers: Worker[] = [];
-  private freeWorkers: Worker[] = [];
-  private taskQueue: Array<{
-    task: unknown;
-    resolve: (value: unknown) => void;
-    reject: (err: Error) => void;
-  }> = [];
+  private readonly workers = new Set<Worker>();
+  private readonly freeWorkers = new Set<Worker>();
+  private readonly running = new Map<Worker, Job>();
+  private readonly queue: Job[] = [];
+  private closed = false;
 
-  constructor(private workerFile: string, private size: number = 4) {
-    for (let i = 0; i < size; i++) {
-      this.addWorker();
-    }
-  }
+  constructor(
+    private readonly workerFile: string | URL,
+    private readonly size = 4,
+    private readonly maxQueue = 1000,
+  ) {}
 
-  private addWorker() {
-    const worker = new Worker(this.workerFile);
-    worker.on('message', (result) => {
-      const callback = (worker as any).__callback;
-      callback.resolve(result);
-      this.freeWorkers.push(worker);
-      this.processQueue();
-    });
-    worker.on('error', (err) => {
-      const callback = (worker as any).__callback;
-      if (callback) callback.reject(err);
-    });
-    this.workers.push(worker);
-    this.freeWorkers.push(worker);
-  }
-
-  async execute(task: unknown): Promise<unknown> {
+  execute(task: unknown): Promise<unknown> {
+    if (this.closed) return Promise.reject(new Error('WorkerPool is closed'));
+    if (this.queue.length >= this.maxQueue) return Promise.reject(new Error('WorkerPool queue is full'));
     return new Promise((resolve, reject) => {
-      if (this.freeWorkers.length > 0) {
-        const worker = this.freeWorkers.pop()!;
-        (worker as any).__callback = { resolve, reject };
-        worker.postMessage(task);
-      } else {
-        this.taskQueue.push({ task, resolve, reject });
-      }
+      this.queue.push({ task, resolve, reject });
+      this.dispatch();
     });
   }
 
-  private processQueue() {
-    if (this.taskQueue.length > 0 && this.freeWorkers.length > 0) {
-      const { task, resolve, reject } = this.taskQueue.shift()!;
-      const worker = this.freeWorkers.pop()!;
-      (worker as any).__callback = { resolve, reject };
-      worker.postMessage(task);
+  private dispatch(): void {
+    while (!this.closed && this.queue.length > 0) {
+      const worker = this.acquireWorker();
+      if (!worker) return; // 모두 바쁨 → 작업이 끝나거나 워커가 죽으면 다시 호출된다
+      const job = this.queue.shift()!;
+      try {
+        worker.postMessage(job.task);
+        this.running.set(worker, job);
+      } catch (err) {
+        // 함수처럼 복사할 수 없는 값이면 DataCloneError
+        this.freeWorkers.add(worker);
+        job.reject(err as Error);
+      }
     }
   }
 
-  async close() {
-    for (const worker of this.workers) {
-      await worker.terminate();
+  private acquireWorker(): Worker | undefined {
+    const [free] = this.freeWorkers;
+    if (free) {
+      this.freeWorkers.delete(free);
+      return free;
     }
+    // 작업이 있을 때만 만든다. 죽은 워커의 자리도 여기서 다시 채워지고,
+    // 워커 파일 자체가 깨져 있어도 무한 재시작에 빠지지 않는다.
+    return this.workers.size < this.size ? this.createWorker() : undefined;
+  }
+
+  private createWorker(): Worker {
+    const worker = new Worker(this.workerFile);
+    this.workers.add(worker);
+
+    worker.on('message', (result) => {
+      const job = this.running.get(worker);
+      this.running.delete(worker);
+      this.freeWorkers.add(worker);
+      job?.resolve(result);
+      this.dispatch();
+    });
+    worker.on('error', (err) => this.failRunning(worker, err as Error));
+    worker.on('exit', (code) => {
+      this.workers.delete(worker);
+      this.freeWorkers.delete(worker);
+      this.failRunning(worker, new Error(`Worker exited with code ${code}`));
+      this.dispatch(); // 대기 중인 작업이 있으면 새 워커를 만든다
+    });
+    return worker;
+  }
+
+  private failRunning(worker: Worker, err: Error): void {
+    this.running.get(worker)?.reject(err);
+    this.running.delete(worker);
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    for (const job of this.queue.splice(0)) job.reject(new Error('WorkerPool is closed'));
+    await Promise.all([...this.workers].map((worker) => worker.terminate()));
   }
 }
 ```
@@ -233,22 +294,24 @@ import cluster from 'node:cluster';
 import os from 'node:os';
 
 if (cluster.isPrimary) {
-  const numCPUs = os.cpus().length;
-  console.log(`Primary ${process.pid}: forking ${numCPUs} workers`);
+  // os.cpus().length는 호스트의 코어 수라서 컨테이너 CPU 제한이 반영되지 않는다
+  const workerCount = os.availableParallelism();
+  console.log(`Primary ${process.pid}: forking ${workerCount} workers`);
 
-  for (let i = 0; i < numCPUs; i++) {
+  for (let i = 0; i < workerCount; i++) {
     cluster.fork();
   }
 
   cluster.on('exit', (worker, code, signal) => {
     console.log(`Worker ${worker.process.pid} died (${signal || code})`);
-    cluster.fork(); // 자동 재시작
+    if (!worker.exitedAfterDisconnect) cluster.fork(); // 비정상 종료만 재시작
   });
 
 } else {
   // 각 worker가 동일한 서버 실행
   const app = buildFastifyApp();
-  app.listen({ port: 3000 });
+  // Fastify 기본 host는 localhost라서, 지정하지 않으면 컨테이너 밖에서 접속할 수 없다
+  await app.listen({ port: 3000, host: '0.0.0.0' });
   console.log(`Worker ${process.pid} started`);
 }
 ```
@@ -257,7 +320,7 @@ if (cluster.isPrimary) {
 
 ## Memory Management & V8 GC
 
-> **이 파일은 V8 메모리 구조·GC 알고리즘·메모리 튜닝 옵션의 SSOT**다. 실제 leak 진단 절차는 [performance.md](performance.md#memory-leak-진단)를 참조한다.
+> **이 파일은 V8 메모리 구조·GC 알고리즘·메모리 튜닝 옵션의 SSOT**다. 실제 leak 진단 절차는 [debugging.md](debugging.md#memory-leak-추적)를, 흔한 leak 패턴은 [performance.md](performance.md#memory-leak-진단)를 참조한다.
 
 ### V8 메모리 구조
 
@@ -267,7 +330,7 @@ if (cluster.isPrimary) {
 │  ┌───────────┐  ┌────────────────┐  │
 │  │ New Space  │  │   Old Space    │  │
 │  │ (Young)    │  │   (Tenured)    │  │
-│  │ ~1-8MB     │  │  ~512MB-1.5GB  │  │
+│  │ (*)        │  │  (*)           │  │
 │  │            │  │                │  │
 │  │ Semi-space │  │ Mark-Sweep     │  │
 │  │ Scavenge   │  │ Mark-Compact   │  │
@@ -278,6 +341,8 @@ if (cluster.isPrimary) {
 │  └───────────┘  └────────────────┘  │
 └─────────────────────────────────────┘
 ```
+
+> (*) 고정값이 아니다. 기본 한도는 Node.js 버전과 머신·컨테이너의 메모리에 따라 정해진다(예: Node.js 24에서 RAM 16GB는 약 4.2GB, 메모리 제한 512MB 컨테이너는 약 260MB). 실제 값은 `v8.getHeapStatistics().heap_size_limit`로 확인한다. semi-space 크기도 이 한도를 따른다.
 
 ### GC 알고리즘
 
@@ -303,6 +368,9 @@ if (cluster.isPrimary) {
 ```bash
 # 최대 힙 크기 설정
 node --max-old-space-size=4096 server.js  # 4GB
+
+# 컨테이너: 메모리 제한에 대한 비율로 준다. Buffer·스레드 스택은 힙 밖이므로 여유를 남긴다
+node --max-old-space-size-percentage=75 server.js
 
 # GC 로그
 node --trace-gc server.js
@@ -330,48 +398,66 @@ setInterval(() => {
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
-import { Transform } from 'node:stream';
+
+// 행별 처리: 청크는 행 중간에서 잘리므로 마지막 조각을 다음 청크에 이어 붙인다
+async function* toUpperLines(source: AsyncIterable<string>) {
+  let rest = '';
+  for await (const chunk of source) {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop() ?? '';
+    for (const line of lines) yield `${line.toUpperCase()}\n`;
+  }
+  if (rest) yield rest.toUpperCase();
+}
 
 // 파일을 읽고 → 변환하고 → 압축해서 → 쓰기
 await pipeline(
-  createReadStream('input.csv'),
-  new Transform({
-    transform(chunk, encoding, callback) {
-      // 행별 처리
-      const processed = chunk.toString()
-        .split('\n')
-        .map(line => line.toUpperCase())
-        .join('\n');
-      callback(null, processed);
-    },
-  }),
+  // encoding을 주면 청크 경계에 걸린 멀티바이트 문자(한글 등)를 합쳐서 넘긴다.
+  // chunk.toString()을 직접 부르면 경계에서 글자가 깨진다.
+  createReadStream('input.csv', { encoding: 'utf8' }),
+  toUpperLines,
   createGzip(),
-  createWriteStream('output.csv.gz')
+  createWriteStream('output.csv.gz'),
 );
+```
 
-// HTTP 응답에 스트리밍
-app.get('/api/export', async (request, reply) => {
-  const cursor = db.select().from(orders).$cursor();
+> 따옴표 안에 줄바꿈이 들어 있는 CSV는 `\n`으로 나누면 틀린다. 이런 파일은 `csv-parse` 같은 파서를 쓴다.
 
-  reply.header('Content-Type', 'text/csv');
-  reply.header('Content-Disposition', 'attachment; filename="orders.csv"');
+```typescript
+// HTTP 응답에 스트리밍 (postgres.js cursor. Drizzle 0.45의 PostgreSQL 쿼리 빌더에는 cursor가 없다)
+import { Readable } from 'node:stream';
 
-  const stream = new Transform({
-    objectMode: true,
-    transform(row, _enc, callback) {
-      callback(null, `${row.id},${row.amount},${row.createdAt}\n`);
-    },
-  });
+// 엑셀이 =, +, -, @로 시작하는 문자열을 수식으로 실행하지 않도록 막고, 구분자·따옴표를 이스케이프한다
+const csvCell = (value: unknown): string => {
+  let text = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(text) && Number.isNaN(Number(text))) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
 
-  // Readable → Transform → Response
-  for await (const row of cursor) {
-    stream.write(row);
+app.get('/api/export', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const cursor = sql<{ id: string; amount: string; created_at: string }[]>`
+    SELECT id, amount, created_at::text AS created_at
+    FROM orders WHERE user_id = ${request.user.sub} ORDER BY id
+  `.cursor(500); // 500행씩 가져온다
+
+  async function* toCsv() {
+    yield 'id,amount,created_at\n';
+    for await (const rows of cursor) {
+      yield rows
+        .map((row) => `${[row.id, row.amount, row.created_at].map(csvCell).join(',')}\n`)
+        .join('');
+    }
   }
-  stream.end();
 
-  return reply.send(stream);
+  // 스트림을 바로 넘긴다. 다 채운 뒤에 send하면 전체가 메모리에 쌓인다.
+  return reply
+    .header('Content-Type', 'text/csv; charset=utf-8')
+    .header('Content-Disposition', 'attachment; filename="orders.csv"')
+    .send(Readable.from(toCsv()));
 });
 ```
+
+> 내보내는 동안 DB 연결 하나를 계속 쓴다. 동시 내보내기 수를 제한하거나 전용 pool·read replica를 쓴다.
 
 ### Buffer 패턴
 
@@ -381,9 +467,11 @@ const buf = Buffer.alloc(256);      // 안전
 const unsafe = Buffer.allocUnsafe(256); // 빠르지만 이전 메모리 데이터 노출 가능
 
 // Buffer 풀링 (빈번한 할당 최적화)
-// Node.js는 8KB 이하 Buffer를 내부 pool에서 할당
-const small = Buffer.from('hello'); // pool 사용
-const large = Buffer.alloc(8193);   // 별도 할당
+// Buffer.poolSize >>> 1 보다 작은 Buffer는 내부 pool에서 할당
+// poolSize 기본값은 Node.js 24.18·26.3부터 64KiB, 그 전에는 8KiB
+const small = Buffer.from('hello');                      // pool 사용 (from, allocUnsafe, concat)
+const large = Buffer.allocUnsafe(Buffer.poolSize);       // 크기 초과 → 별도 할당
+const zeroed = Buffer.alloc(16);                         // alloc은 크기와 상관없이 pool을 쓰지 않는다
 
 // 인코딩 변환
 const base64 = Buffer.from('Hello World').toString('base64');
@@ -396,14 +484,14 @@ const hex = Buffer.from('Hello World').toString('hex');
 2. **`setImmediate` > `setTimeout(fn, 0)`**: I/O 콜백 후 즉시 실행이 필요하면 setImmediate
 3. **`process.nextTick` 남용 금지**: I/O starvation 가능. Promise 사용 권장
 4. **Stream 사용**: 대용량 데이터는 반드시 Stream으로. 메모리에 전체 로드 금지
-5. **UV_THREADPOOL_SIZE**: 파일 I/O가 많은 서비스는 thread pool 크기 증가 고려
+5. **UV_THREADPOOL_SIZE**: thread pool 대기가 측정되면 크기 증가 고려 (프로세스 시작 전 환경 변수로 설정)
 6. **메모리 모니터링**: 프로덕션에서 heapUsed 추이 모니터링, 우상향이면 leak 의심
 
 ---
 
 ## Related
 
-- [performance.md](performance.md) — 메모리 누수 진단·프로파일링
-- [concurrency.md](concurrency.md) — Worker Threads·Cluster 내부 동작
+- [performance.md](performance.md) — 메모리 누수 패턴·부하 테스트·쿼리 최적화
+- [concurrency.md](concurrency.md) — Race condition·낙관적/비관적 락·Mutex·Semaphore
 - [debugging.md](debugging.md) — Heap snapshot·V8 inspector
 - [resilience.md](resilience.md) — 프로세스 종료·graceful shutdown

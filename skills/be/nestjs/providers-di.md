@@ -1,6 +1,6 @@
 # NestJS Providers & Dependency Injection
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic DI 원칙(constructor injection, SOLID, inversion of control)은 [../architecture.md](../architecture.md#3-dependency-injection-원칙)을 참조하라.
 
 ## 목차
@@ -127,8 +127,8 @@ export class AppModule {}
 다른 provider의 값을 참조해서 동적으로 생성. `inject`로 의존성을 선언한다.
 
 ```typescript
-import type { ConfigService } from '@nestjs/config';
-import Redis from 'ioredis';
+import { ConfigService } from '@nestjs/config'; // inject에 값으로 쓰므로 import type은 안 된다
+import { Redis } from 'ioredis';
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
@@ -271,25 +271,31 @@ REQUEST scope provider 하나를 주입하면 그 consumer까지 모두 REQUEST 
 request scope에서 원본 request 객체에 접근할 때:
 
 ```typescript
-import { Injectable, Scope, Inject } from '@nestjs/common';
+// src/common/auth/user-context.service.ts
+import { Injectable, Scope, Inject, UnauthorizedException } from '@nestjs/common';
 import { REQUEST } from '@nestjs/core';
-import type { Request } from 'express';
+import type { AuthRequest } from './auth-user';
 
 @Injectable({ scope: Scope.REQUEST })
 export class UserContextService {
-  constructor(@Inject(REQUEST) private readonly request: Request) {}
+  constructor(@Inject(REQUEST) private readonly request: AuthRequest) {}
 
-  getUserId(): string | undefined {
-    return this.request.headers['x-user-id']?.toString();
+  // 생성자에서 읽지 않는다. 이 인스턴스는 guard보다 먼저 만들어져 user가 아직 없다
+  getUserId(): string {
+    const { user } = this.request; // JwtAuthGuard가 토큰을 검증해 넣은 값
+    if (!user) throw new UnauthorizedException();
+    return user.id;
   }
 }
 ```
 
+> 사용자 ID를 `x-user-id` 같은 헤더에서 읽지 않는다. 클라이언트가 헤더만 바꿔 다른 사용자로 행세할 수 있다. `AuthRequest`와 guard는 [./security.md](./security.md#user-모양과-데코레이터)에 있다.
+
 > **성능 경고** (공식 문서 인용): *"Using request-scoped providers will have an impact on application performance. ... Unless a provider must be request-scoped, it is strongly recommended that you use the default singleton scope."*
 >
-> 벤치마크에 따르면 REQUEST scope 남용 시 평균 응답 시간이 최대 5% 지연된다. 30k 동시 요청이 있으면 30k 개의 ephemeral instance가 만들어지며, 이는 Node.js GC 부담으로 이어진다 ([../nodejs-internals.md#memory-management--v8-gc](../nodejs-internals.md#memory-management--v8-gc) 참조).
+> 공식 문서는 잘 설계된 앱이라면 지연 증가가 약 5%를 넘지 않는다고 설명한다. 다만 30k 동시 요청이 있으면 30k 개의 ephemeral instance가 만들어지며, 이는 Node.js GC 부담으로 이어진다 ([../nodejs-internals.md#memory-management--v8-gc](../nodejs-internals.md#memory-management--v8-gc) 참조).
 >
-> 대부분의 경우 **singleton + CLS(Continuation-Local Storage)** 조합으로 요청 컨텍스트를 전파하는 것이 더 낫다. [./drizzle-integration.md](./drizzle-integration.md#transaction-scoping--cls)에서 자세히 다룬다.
+> 대부분의 경우 **singleton + CLS(Continuation-Local Storage)** 조합으로 요청 컨텍스트를 전파하는 것이 더 낫다. [./drizzle-integration.md](./drizzle-integration.md#transaction-propagation-via-cls)에서 자세히 다룬다.
 
 ## Durable Provider
 
@@ -305,26 +311,31 @@ import {
 } from '@nestjs/core';
 import type { Request } from 'express';
 
+// tenantId는 토큰을 검증하는 미들웨어가 넣는다
+export type TenantRequest = Request & { tenantId?: string };
+
 const tenantSubTrees = new Map<string, ContextId>();
 
-export class TenantContextIdStrategy implements ContextIdStrategy {
-  attach(contextId: ContextId, request: Request) {
-    const tenantId = request.headers['x-tenant-id']?.toString();
+export class TenantContextIdStrategy implements ContextIdStrategy<TenantRequest> {
+  attach(contextId: ContextId, request: TenantRequest) {
+    const { tenantId } = request;
     if (!tenantId) {
       return () => contextId;
     }
 
-    let subTreeId = tenantSubTrees.get(tenantId);
-    if (!subTreeId) {
-      subTreeId = ContextIdFactory.create();
-      tenantSubTrees.set(tenantId, subTreeId);
-    }
+    const subTreeId = tenantSubTrees.get(tenantId) ?? ContextIdFactory.create();
+    tenantSubTrees.set(tenantId, subTreeId);
 
-    return (info: HostComponentInfo) =>
-      info.isTreeDurable ? subTreeId : contextId;
+    return {
+      resolve: (info: HostComponentInfo) =>
+        info.isTreeDurable ? subTreeId : contextId,
+      payload: { tenantId }, // durable provider가 REQUEST로 받는 값
+    };
   }
 }
 ```
+
+> **테넌트를 `x-tenant-id` 헤더에서 그대로 읽지 않는다.** 헤더만 바꾸면 다른 테넌트의 데이터가 열린다. 검증한 토큰의 tenant claim을 쓰거나, 헤더가 필요하면 그 claim과 대조한다. `attach`는 guard보다 먼저 실행되어 `request.user`가 아직 없으므로, 토큰 검증과 `tenantId` 설정은 **미들웨어**에서 한다.
 
 ```typescript
 // main.ts
@@ -334,8 +345,18 @@ ContextIdFactory.apply(new TenantContextIdStrategy());
 
 ```typescript
 @Injectable({ scope: Scope.REQUEST, durable: true })
-export class TenantDataSource {}
+export class TenantDataSource {
+  // 테넌트별로 한 번 만들어 재사용한다. 여기서 받는 REQUEST는 요청 객체가 아니라 attach의 payload다
+  constructor(@Inject(REQUEST) private readonly context: { tenantId?: string }) {}
+
+  get tenantId(): string {
+    if (!this.context.tenantId) throw new UnauthorizedException(); // 테넌트 없는 요청
+    return this.context.tenantId;
+  }
+}
 ```
+
+durable 인스턴스는 같은 테넌트의 여러 요청이 공유한다. `user`나 요청별 값을 필드에 저장하지 않는다.
 
 > **주의** (공식 경고): *"Note this strategy is not ideal for applications operating with a large number of tenants."* tenantSubTrees 맵이 무제한 증가하므로, 수천 개 이상의 tenant가 있으면 LRU 또는 TTL로 제한해야 한다.
 
@@ -355,6 +376,8 @@ export class HttpService<T> {
 ```
 
 `HTTP_OPTIONS` 토큰이 등록되지 않으면 `httpOptions`는 `undefined`로 주입된다. 디폴트 값을 사용하는 configuration provider에 유용하다.
+
+> **상속**: 12부터는 하위 클래스가 생성자를 다시 선언하면 부모 생성자의 `@Optional()`을 물려받지 않는다. 하위 클래스의 파라미터에도 `@Optional()`을 붙인다. 붙이지 않으면 11에서는 `undefined`가 들어오던 자리에서 `UnknownDependenciesException`이 난다.
 
 ## Circular Dependency 처리
 
@@ -414,23 +437,17 @@ export class CatsModule {}
 공식 문서의 `createParamDecorator` 패턴. route handler 파라미터에 request로부터 데이터를 추출해 주입한다.
 
 ```typescript
-// src/common/decorators/current-user.decorator.ts
-import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+// src/common/auth/auth-user.ts — 전체는 ./security.md
+import { createParamDecorator, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 
-export interface AuthUser {
-  readonly id: string;
-  readonly email: string;
-  readonly roles: readonly string[];
-}
+// JwtAuthGuard가 JWT의 sub를 id로 옮겨 request.user에 넣는다
+export interface AuthUser { readonly id: string; readonly role: Role }
 
 export const CurrentUser = createParamDecorator(
-  (data: keyof AuthUser | undefined, ctx: ExecutionContext): unknown => {
-    const request = ctx.switchToHttp().getRequest<{ user?: AuthUser }>();
-    const user = request.user;
-    if (!user) {
-      return undefined;
-    }
-    return data ? user[data] : user;
+  (field: keyof AuthUser | undefined, context: ExecutionContext): AuthUser | string => {
+    const { user } = context.switchToHttp().getRequest<AuthRequest>();
+    if (!user) throw new UnauthorizedException(); // undefined를 넘기면 조건이 빠진 쿼리가 될 수 있다
+    return field ? user[field] : user;
   },
 );
 ```
@@ -453,24 +470,25 @@ getMyId(@CurrentUser('id') userId: string): string {
 
 ## `applyDecorators` — Decorator 합성
 
-여러 decorator를 하나로 묶는 helper. 공식 문서의 예시를 그대로 쓴다.
+여러 decorator를 하나로 묶는 helper. 역할 표시와 Swagger 문서화를 함께 묶는 예시:
 
 ```typescript
 // src/common/decorators/auth.decorator.ts
-import { applyDecorators, SetMetadata, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiUnauthorizedResponse } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../guards/jwt-auth.guard';
-import { RolesGuard } from '../guards/roles.guard';
+import { applyDecorators } from '@nestjs/common';
+import { ApiBearerAuth, ApiForbiddenResponse, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { Roles, type Role } from '../auth/auth-user';
 
-export function Auth(...roles: readonly string[]) {
+export function Auth(...roles: [Role, ...Role[]]) {
   return applyDecorators(
-    SetMetadata('roles', roles),
-    UseGuards(JwtAuthGuard, RolesGuard),
+    Roles(...roles),
     ApiBearerAuth(),
     ApiUnauthorizedResponse({ description: 'Unauthorized' }),
+    ApiForbiddenResponse({ description: 'Forbidden' }),
   );
 }
 ```
+
+공식 문서 예시에는 `UseGuards(...)`가 들어 있다. 여기서는 `JwtAuthGuard`와 `RolesGuard`를 전역으로 등록하므로([./security.md](./security.md#전역-jwtauthguard와-rolesguard)) 넣지 않는다. 넣으면 같은 guard가 두 번 실행된다.
 
 ```typescript
 @Get('users')
@@ -523,7 +541,7 @@ export class OrdersService {
 }
 ```
 
-이 service를 주입하는 모든 컨트롤러가 REQUEST scope로 전염되고, 성능이 무너진다. 대신 `userId`를 메서드 인자로 명시적으로 전달하거나, `nestjs-cls` 같은 AsyncLocalStorage 기반 CLS 라이브러리를 사용한다.
+이 service를 주입하는 모든 컨트롤러가 REQUEST scope로 전염되어 요청마다 인스턴스를 새로 만들고, 메서드 시그니처만 보고는 사용자에 의존한다는 사실을 알 수 없다. 대신 `userId`를 메서드 인자로 명시적으로 전달하거나, `nestjs-cls` 같은 AsyncLocalStorage 기반 CLS 라이브러리를 사용한다.
 
 ### 4. 문자열 토큰 하드코딩
 
@@ -538,15 +556,18 @@ constructor(@Inject('DATABASE') private db: Database) {}
 
 순환 참조가 있다는 건 도메인 경계가 뭉그러졌다는 신호다. `forwardRef`로 감추지 말고 근본 원인을 해결하라. 장기적으로 코드 유지보수가 훨씬 편하다.
 
-### 6. Scope를 섞어서 `@nestjs/passport` strategy나 WebSocket gateway에 적용
+### 6. REQUEST scope를 `@nestjs/passport` strategy나 Cron controller에 적용
 
-공식 문서 경고: *"Websocket Gateways should not use request-scoped providers because they must act as singletons. ... The limitation also applies to ... Passport strategies or Cron controllers."* 이들은 반드시 singleton이어야 한다.
+이들은 반드시 singleton이어야 하므로 request-scoped provider를 주입하지 않는다 (공식 문서 경고).
+
+WebSocket gateway도 11까지는 같은 제한이 있다. 12부터는 request-scoped provider를 쓸 수 있지만, 인스턴스가 메시지마다가 아니라 **소켓 연결마다** 하나 만들어져 연결이 끝날 때까지 산다. 메시지별 상태를 필드에 저장하지 않는다.
 
 ## Related
 
 - [../architecture.md](../architecture.md#3-dependency-injection-원칙) — DI, IoC, SOLID 이론
 - [./architecture.md](./architecture.md) — Module 시스템, `@Global`, dynamic module
 - [./request-lifecycle.md](./request-lifecycle.md) — Guards/Interceptors/Pipes에서의 DI
+- [./security.md](./security.md) — `AuthUser`, `@CurrentUser`, `@Roles` 정식 구현
 - [./drizzle-integration.md](./drizzle-integration.md) — `useFactory`로 DB 연결 주입
 - [./testing.md](./testing.md) — `overrideProvider`로 테스트 mock 주입
 - [../fastify/architecture.md](../fastify/architecture.md) — Fastify decorator 기반 DI 비교

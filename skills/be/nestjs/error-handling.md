@@ -1,6 +1,6 @@
 # NestJS Error Handling
 
-> 이 파일은 **NestJS 11** 전용 구현을 다룬다.
+> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 에러 분류(Operational vs Programmer), `AppError` 계층 설계, Pino 로깅 패턴은 [../error-handling.md](../error-handling.md)에 정식 정의가 있다.
 
 ## 목차
@@ -88,6 +88,7 @@ try {
 | `UnsupportedMediaTypeException` | 415 | |
 | `UnprocessableEntityException` | 422 | 구문은 맞지만 의미상 처리 불가 |
 | `PreconditionFailedException` | 412 | |
+| `MisdirectedException` | 421 | |
 | `InternalServerErrorException` | 500 | |
 | `NotImplementedException` | 501 | |
 | `BadGatewayException` | 502 | 외부 의존성 실패 |
@@ -104,7 +105,7 @@ if (!user) {
 }
 ```
 
-공식 문서의 세 번째 생성자 옵션:
+Built-in 예외는 status가 정해져 있어 옵션이 **두 번째** 인자다 (`HttpException`은 세 번째):
 
 ```typescript
 throw new BadRequestException('Invalid payload', {
@@ -118,35 +119,21 @@ throw new BadRequestException('Invalid payload', {
 
 공식 문서 인용: *"If you do need to create customized exceptions, it's good practice to create your own exceptions hierarchy, where your custom exceptions inherit from the base HttpException class."*
 
-두 가지 접근이 있다. 프로젝트 BE skill의 `../error-handling.md#2-custom-error-classes-설계`가 정의한 **framework-agnostic `AppError` 계층**을 그대로 사용하면 프레임워크 독립적이지만, NestJS에서는 `HttpException`을 상속하는 것이 filter 자동 매핑의 이점을 얻는다.
+두 가지 접근이 있다. 도메인 에러는 [../error-handling.md](../error-handling.md#2-custom-error-classes-설계)가 정의한 **framework-agnostic `AppError` 계층**을 쓴다. `type`과 `detail`이 이미 있어 RFC 9457 응답으로 바로 옮길 수 있고, HTTP가 아닌 곳(큐 worker, microservice)에서도 그대로 쓸 수 있다. Nest는 `AppError`를 모르므로 아래 [`ProblemDetailsFilter`](#problem-details-filter)가 반드시 등록되어 있어야 한다. 없으면 모두 500이 된다.
 
-### 권장: `HttpException` 기반 Domain Exception
+### 권장: `AppError` 기반 Domain Error
 
 ```typescript
-// src/common/exceptions/insufficient-balance.exception.ts
-import { HttpException, HttpStatus } from '@nestjs/common';
+// src/common/errors/duplicate-email.error.ts
+import { AppError } from './app-error'; // ../error-handling.md의 AppError
 
-export class InsufficientBalanceException extends HttpException {
-  constructor(required: number, current: number) {
-    super(
-      {
-        code: 'INSUFFICIENT_BALANCE',
-        message: 'Insufficient balance',
-        required,
-        current,
-      },
-      HttpStatus.UNPROCESSABLE_ENTITY, // 422
-    );
-  }
-}
+export class DuplicateEmailError extends AppError {
+  readonly statusCode = 409;
+  readonly type = 'https://api.example.com/problems/duplicate-email';
 
-// src/common/exceptions/duplicate-email.exception.ts
-export class DuplicateEmailException extends HttpException {
-  constructor(email: string) {
-    super(
-      { code: 'DUPLICATE_EMAIL', message: `Email ${email} already in use` },
-      HttpStatus.CONFLICT, // 409
-    );
+  constructor() {
+    // title은 유형마다 고정한다. 이메일 값은 응답과 로그에 남으므로 넣지 않는다
+    super('Duplicate email', 'This email address is already in use.');
   }
 }
 ```
@@ -156,10 +143,11 @@ export class DuplicateEmailException extends HttpException {
 ```typescript
 @Injectable()
 export class OrdersService {
+  // userId는 요청 body가 아니라 guard가 채운 user.id를 controller에서 넘긴다
   async createOrder(userId: string, amount: number): Promise<Order> {
     const balance = await this.wallet.getBalance(userId);
     if (balance < amount) {
-      throw new InsufficientBalanceException(amount, balance);
+      throw new InsufficientBalanceError(balance, amount); // ../error-handling.md에 정의
     }
     // ...
   }
@@ -168,14 +156,14 @@ export class OrdersService {
 
 > **Service layer에서 HTTP 예외를 throw 해도 되는가?** 엄격한 hexagonal architecture 관점에서는 Service가 HTTP를 알아선 안 된다. 실무에서는 두 가지 선택이 있다:
 >
-> 1. **실용주의**: Service가 `HttpException` 계열을 throw → Nest filter가 자동 매핑 (소규모 서비스에 적합)
-> 2. **순수주의**: Service는 순수 domain error (`AppError` 계층)를 throw → Interceptor/Filter가 HTTP 응답으로 매핑 (도메인 재사용, GraphQL/CLI 등 multi-transport에 적합)
+> 1. **`AppError` 계층 (기본)**: Service는 domain error를 throw → Filter가 HTTP 응답으로 매핑 (도메인 재사용, GraphQL/CLI 등 multi-transport에 적합)
+> 2. **`HttpException` 계열**: Service가 `NotFoundException` 등을 바로 throw → Nest가 자동 매핑 (소규모 서비스에 적합)
 >
-> 선택 기준은 [../error-handling.md#2-custom-error-classes-설계](../error-handling.md#2-custom-error-classes-설계)에서 다룬다. 이 파일에서는 **실용주의 패턴**을 기본으로 쓴다.
+> `ProblemDetailsFilter`는 둘 다 같은 형식으로 응답하므로 섞여 있어도 된다. 다만 한 도메인 에러를 두 방식으로 정의하지 않는다.
 
 ## Exception Filter
 
-전역 JSON 포맷을 커스터마이징하려면 filter를 작성한다.
+전역 JSON 포맷을 커스터마이징하려면 filter를 작성한다. 아래 두 예시는 filter 작성법을 보이는 것이고, 운영에는 응답·로그·Sentry 보고를 한 번에 처리하는 [`ProblemDetailsFilter`](#problem-details-filter) 하나를 쓴다.
 
 ```typescript
 // src/common/filters/http-exception.filter.ts
@@ -184,14 +172,11 @@ import {
   Catch,
   ExceptionFilter,
   HttpException,
-  Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
 @Catch(HttpException)
 export class HttpExceptionFilter implements ExceptionFilter<HttpException> {
-  private readonly logger = new Logger(HttpExceptionFilter.name);
-
   catch(exception: HttpException, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -203,7 +188,7 @@ export class HttpExceptionFilter implements ExceptionFilter<HttpException> {
       ...(typeof body === 'object' ? body : { message: body }),
       statusCode: status,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: request.path, // request.url은 쿼리스트링(토큰 등)을 포함한다
     });
   }
 }
@@ -250,9 +235,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    const path = httpAdapter.getRequestUrl(ctx.getRequest());
+    const [path] = httpAdapter.getRequestUrl(ctx.getRequest()).split('?');
 
-    // 5xx만 에러 로그 + Sentry 전송
     if (httpStatus >= 500) {
       this.logger.error(
         {
@@ -290,8 +274,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 ```typescript
 // main.ts
 const app = await NestFactory.create(AppModule);
-const { httpAdapter } = app.get(HttpAdapterHost);
-app.useGlobalFilters(new AllExceptionsFilter({ httpAdapter } as HttpAdapterHost));
+app.useGlobalFilters(new AllExceptionsFilter(app.get(HttpAdapterHost)));
 await app.listen(process.env.PORT ?? 3000);
 ```
 
@@ -303,19 +286,17 @@ await app.listen(process.env.PORT ?? 3000);
 // src/app.module.ts
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
-import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { ProblemDetailsFilter } from './common/filters/problem-details.filter';
 
 @Module({
-  providers: [
-    { provide: APP_FILTER, useClass: AllExceptionsFilter }, // catch-all 먼저
-    { provide: APP_FILTER, useClass: HttpExceptionFilter }, // 특정 타입 나중
-  ],
+  providers: [{ provide: APP_FILTER, useClass: ProblemDetailsFilter }],
 })
 export class AppModule {}
 ```
 
-> 공식 경고: *"The 'Catch anything' filter should be declared first."* 순서가 중요하다.
+> **예외 하나에는 filter가 하나만 실행된다.** 로그용·Sentry용·응답용 filter를 따로 등록하면 그중 하나만 돌고, 응답을 보내지 않는 filter가 걸리면 요청이 timeout까지 멈춘다. 책임을 한 filter에 모은다.
+>
+> 특정 타입 filter를 함께 등록한다면 catch-all을 먼저 선언한다. 공식 경고: *"The 'Catch anything' filter should be declared first."*
 
 ## RFC 9457 Problem Details 구현
 
@@ -327,15 +308,11 @@ NestJS가 기본 제공하는 `{ statusCode, message }` 포맷은 RFC 9457 (Prob
 
 ```typescript
 // src/common/filters/problem-details.filter.ts
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from '@nestjs/common';
-import { HttpAdapterHost } from '@nestjs/core';
+import { STATUS_CODES } from 'node:http';
+import { ArgumentsHost, Catch, HttpException, Logger } from '@nestjs/common';
+import { BaseExceptionFilter } from '@nestjs/core';
+import * as Sentry from '@sentry/nestjs';
+import { AppError } from '../errors/app-error';
 
 export interface ProblemDetails {
   type: string;
@@ -346,81 +323,96 @@ export interface ProblemDetails {
   [key: string]: unknown; // extension members
 }
 
-const STATUS_TITLES: Readonly<Record<number, string>> = {
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  404: 'Not Found',
-  409: 'Conflict',
-  422: 'Unprocessable Entity',
-  429: 'Too Many Requests',
-  500: 'Internal Server Error',
-  502: 'Bad Gateway',
-  503: 'Service Unavailable',
-};
-
 @Catch()
-export class ProblemDetailsFilter implements ExceptionFilter {
+export class ProblemDetailsFilter extends BaseExceptionFilter {
   private readonly logger = new Logger(ProblemDetailsFilter.name);
 
-  constructor(private readonly httpAdapterHost: HttpAdapterHost) {}
-
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const { httpAdapter } = this.httpAdapterHost;
+  override catch(exception: unknown, host: ArgumentsHost): void {
+    const httpAdapter = this.httpAdapterHost!.httpAdapter; // APP_FILTER로 등록하면 주입된다
     const ctx = host.switchToHttp();
-    const instance = httpAdapter.getRequestUrl(ctx.getRequest());
-
+    const res = ctx.getResponse<unknown>();
+    // 쿼리스트링에는 토큰이 들어 있을 수 있어 뺀다
+    const [instance = '/'] = httpAdapter.getRequestUrl(ctx.getRequest()).split('?');
     const problem = this.toProblem(exception, instance);
 
     if (problem.status >= 500) {
-      this.logger.error({ err: exception, problem }, 'Unhandled 5xx exception');
+      Sentry.captureException(exception); // 4xx는 정상 흐름이라 보내지 않는다
+      this.logger.error({ err: exception, statusCode: problem.status }, 'Request failed');
+    } else {
+      this.logger.warn({ err: exception, statusCode: problem.status }, 'Request rejected');
     }
 
-    const res = ctx.getResponse();
+    if (httpAdapter.isHeadersSent(res)) {
+      super.catch(exception, host); // 스트리밍 중 실패: 응답을 다시 쓸 수 없어 연결만 정리한다
+      return;
+    }
     httpAdapter.setHeader(res, 'Content-Type', 'application/problem+json');
+    // NestJS 11에서는 JSON.stringify(problem)을 넘긴다 (아래 설명)
     httpAdapter.reply(res, problem, problem.status);
   }
 
   private toProblem(exception: unknown, instance: string): ProblemDetails {
+    if (exception instanceof AppError) {
+      return { ...exception.toJSON(), instance };
+    }
+
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const response = exception.getResponse();
-      const title = STATUS_TITLES[status] ?? 'Error';
+      const body: Record<string, unknown> =
+        typeof response === 'string' ? { message: response } : { ...response };
+      // Nest 기본 필드는 problem 필드로 옮기고, 나머지(code, errors 등)만 extension으로 남긴다
+      const {
+        type, title, detail, message,
+        error: _error, statusCode: _statusCode, status: _status,
+        ...extensions
+      } = body;
 
-      if (typeof response === 'string') {
-        return {
-          type: 'about:blank',
-          title,
-          status,
-          detail: response,
-          instance,
-        };
-      }
-
-      // 이미 object 형태 — extension으로 병합
-      const obj = response as Record<string, unknown>;
       return {
-        type: typeof obj.type === 'string' ? obj.type : 'about:blank',
-        title: typeof obj.title === 'string' ? obj.title : title,
+        ...extensions, // 먼저 펼쳐야 아래 표준 필드를 덮어쓰지 못한다
+        type: typeof type === 'string' ? type : 'about:blank',
+        title: typeof title === 'string' ? title : (STATUS_CODES[status] ?? 'Error'),
         status,
-        detail: typeof obj.message === 'string' ? obj.message : undefined,
+        detail: toDetail(detail ?? message),
         instance,
-        ...obj, // code, fields 등 extension 필드 보존
+      };
+    }
+
+    // body-parser 등이 던지는 http-errors (413, 잘못된 JSON 400)
+    if (this.isHttpError(exception) && exception.statusCode < 500) {
+      return {
+        type: 'about:blank',
+        title: STATUS_CODES[exception.statusCode] ?? 'Error',
+        status: exception.statusCode,
+        detail: exception.message,
+        instance,
       };
     }
 
     return {
       type: 'about:blank',
-      title: STATUS_TITLES[500]!,
-      status: HttpStatus.INTERNAL_SERVER_ERROR,
-      detail: 'An unexpected error occurred',
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'An unexpected error occurred', // 원래 메시지는 로그에만 남긴다
       instance,
     };
   }
 }
+
+// ValidationPipe 기본 오류의 message는 문자열 배열이다
+function toDetail(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) ? value.join('; ') : undefined;
+}
 ```
 
 공식 `Content-Type`은 `application/problem+json` (RFC 9457 §3.1). 반드시 설정해야 한다.
+
+> **NestJS 11에서 다른 점 (Express adapter)**:
+> - `httpAdapter.reply()`가 객체 body의 4xx·5xx 응답에서 `Content-Type`을 `application/json`으로 덮어쓴다. `httpAdapter.reply(res, JSON.stringify(problem), problem.status)`처럼 문자열을 넘기면 유지된다.
+> - body 크기 초과(413)가 `HttpException`으로 변환되지 않은 채 filter에 온다. `isHttpError` 분기가 없으면 500이 된다.
+>
+> 이 filter는 HTTP 전용이다. microservice를 함께 띄우면 [./microservices.md](./microservices.md#hybrid-application)의 분기를 추가한다.
 
 ## ValidationPipe 에러 포맷 커스터마이징
 
@@ -437,9 +429,8 @@ app.useGlobalPipes(
     transform: true,
     exceptionFactory: (errors: ValidationError[]) =>
       new BadRequestException({
-        type: 'https://example.com/errors/validation',
+        type: 'https://api.example.com/problems/validation-error',
         title: 'Validation Failed',
-        status: 400,
         detail: 'One or more fields are invalid',
         errors: flattenErrors(errors),
       }),
@@ -468,7 +459,7 @@ function flattenErrors(
 
 ```json
 {
-  "type": "https://example.com/errors/validation",
+  "type": "https://api.example.com/problems/validation-error",
   "title": "Validation Failed",
   "status": 400,
   "detail": "One or more fields are invalid",
@@ -486,75 +477,32 @@ function flattenErrors(
 
 > **Pino 로깅 원칙, 로그 레벨, 민감정보 redact, serializer**는 [../observability.md#2-structured-logging-pino](../observability.md#2-structured-logging-pino)에 정식 정의가 있다.
 >
-> `nestjs-pino` 통합 설정은 [./observability.md](./observability.md#nestjs-pino-설정)에서 다룬다.
+> `nestjs-pino` 통합 설정은 [./observability.md](./observability.md#logging-nestjs-pino-설정)에서 다룬다.
 
-Filter에서 로깅할 때 원칙:
+Filter에서 로깅할 때 원칙 (위 [`ProblemDetailsFilter`](#problem-details-filter)가 이대로 한다):
 
-1. **4xx는 debug/info 레벨**, **5xx는 error 레벨**
-2. `err` 필드에 원본 exception을 그대로 — Pino의 `err` serializer가 stack trace 포함 직렬화
-3. `requestId` 포함 (middleware에서 부여)
-4. 민감 정보(body의 password, Authorization header)는 redact
+1. **4xx는 warn 레벨**, **5xx는 error 레벨** — `pino-http`의 `customLogLevel`과 같은 기준
+2. `err` 필드에 원본 exception을 그대로 — `err` serializer가 stack trace 포함 직렬화
+3. 요청 ID(`reqId`)는 `nestjs-pino`가 자동으로 붙인다. filter에서 따로 넣지 않는다
+4. 민감 정보는 redact만으로 막히지 않는다. DB 오류의 `message`·`detail`에는 바인딩 값(이메일, 비밀번호 해시)이 문자열로 들어 있으므로 [커스텀 `err` serializer](./observability.md#민감정보-redact)가 필요하다
 
-```typescript
-import { Inject } from '@nestjs/common';
-import { PinoLogger } from 'nestjs-pino';
-
-@Catch()
-export class LoggingExceptionFilter implements ExceptionFilter {
-  constructor(
-    private readonly httpAdapterHost: HttpAdapterHost,
-    @Inject(PinoLogger) private readonly logger: PinoLogger,
-  ) {
-    this.logger.setContext(LoggingExceptionFilter.name);
-  }
-
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const status =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
-
-    const level = status >= 500 ? 'error' : 'warn';
-    this.logger[level](
-      {
-        err: exception,
-        statusCode: status,
-      },
-      'Request failed',
-    );
-
-    // ... 응답 처리
-  }
-}
-```
+로깅만 하는 filter를 따로 만들지 않는다. 예외 하나에는 filter가 하나만 실행된다.
 
 ## Sentry 통합
 
 > **Sentry 통합 원칙**(5xx만 전송, PII 제거, breadcrumb)은 [../observability.md#5-error-tracking-sentry](../observability.md#5-error-tracking-sentry)에 정식 정의가 있다.
 
-NestJS 11 기준 공식 Sentry SDK는 `@sentry/nestjs`를 제공한다. 공식 문서 (sentry.io/platforms/javascript/guides/nestjs/) 참조 — NestJS 버전별 설치 방법이 업데이트되므로 반드시 해당 문서를 확인해야 한다.
+공식 SDK는 `@sentry/nestjs`다. 초기화(`instrument.ts`, `SentryModule`)는 [./observability.md](./observability.md#sentry-통합)에 있다.
 
-간단한 패턴은 기존 filter에서 `Sentry.captureException(exception)` 호출:
+보고는 위 [`ProblemDetailsFilter`](#problem-details-filter)에서 한다. 응답 status를 정한 자리에서 5xx만 보낸다:
 
 ```typescript
-import * as Sentry from '@sentry/node';
-
-@Catch()
-export class SentryExceptionFilter implements ExceptionFilter {
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const status =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
-
-    // 5xx만 Sentry 전송 — 4xx는 정상 흐름
-    if (status >= 500) {
-      Sentry.captureException(exception);
-    }
-    // ... 응답 처리는 다른 filter에 위임
-  }
+if (problem.status >= 500) {
+  Sentry.captureException(exception);
 }
 ```
+
+SDK의 `SentryGlobalFilter`는 함께 등록하지 않는다. 이 filter는 `HttpException`이면 5xx도 보고하지 않고, `AppError`는 4xx도 보고한다.
 
 > **주의**: 4xx를 Sentry에 보내지 마라. `NotFoundException`, `BadRequestException`은 정상적인 비즈니스 흐름이며, Sentry 쿼터만 낭비된다.
 
@@ -583,13 +531,13 @@ async findAll(): Promise<Cat[]> {
 throw new InternalServerErrorException('Database error');
 ```
 
-500은 **예상치 못한** 프로그래머 에러다. Service는 의도된 에러만 throw 하고, 나머지는 그대로 흘려보내 `AllExceptionsFilter`가 500으로 매핑하게 하라.
+500은 **예상치 못한** 프로그래머 에러다. Service는 의도된 에러만 throw 하고, 나머지는 그대로 흘려보내 `ProblemDetailsFilter`가 500으로 매핑하게 하라.
 
 ### 3. Global filter를 `useGlobalFilters(new ...)`로 등록하면서 DI 기대
 
 ```typescript
-// ❌ SentryClient 주입 불가
-app.useGlobalFilters(new SentryExceptionFilter(undefined));
+// ❌ httpAdapterHost가 주입되지 않아 첫 예외에서 filter 자체가 TypeError로 죽는다
+app.useGlobalFilters(new ProblemDetailsFilter());
 ```
 
 `APP_FILTER` provider 방식 사용.
@@ -624,7 +572,7 @@ export class HttpExceptionFilter {
 throw new Error('User not found');
 ```
 
-Nest의 기본 filter는 이를 500으로 매핑한다. 올바른 status code를 원하면 `HttpException` 계열을 써라. framework-agnostic을 원하면 `AppError`를 domain에 두고 Interceptor/Filter에서 매핑하라.
+Nest의 기본 filter는 이를 500으로 매핑한다. 올바른 status code를 원하면 `AppError` 계열(`NotFoundError` 등)이나 `HttpException` 계열을 써라.
 
 ## Related
 

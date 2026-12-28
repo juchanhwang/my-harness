@@ -32,16 +32,25 @@ interface CreateOrderCommand {
   items: Array<{ productId: string; quantity: number }>;
 }
 
+// Order·Repository·DomainError는 domain-driven-design.md의 예시와 같다
 class CreateOrderHandler {
+  constructor(
+    private readonly userRepo: UserRepository,
+    private readonly productRepo: ProductRepository,
+    private readonly orderRepo: OrderRepository,
+  ) {}
+
   async execute(command: CreateOrderCommand): Promise<string> {
     // 도메인 규칙 검증
     const user = await this.userRepo.findById(command.userId);
+    if (!user) throw new NotFoundError('User', command.userId);
     if (!user.isActive) throw new DomainError('Inactive user');
 
     // Aggregate 생성
     const order = Order.create(command.userId);
     for (const item of command.items) {
       const product = await this.productRepo.findById(item.productId);
+      if (!product) throw new NotFoundError('Product', item.productId);
       order.addItem(product.id, item.quantity, product.price);
     }
 
@@ -61,7 +70,7 @@ interface OrderListQuery {
 class OrderListHandler {
   async execute(query: OrderListQuery): Promise<OrderListView> {
     // 읽기 전용 뷰에서 직접 조회 (JOIN, 비정규화된 데이터)
-    const orders = await db.execute(sql`
+    const orders = await db.execute<OrderListRow>(sql`
       SELECT
         o.id, o.status, o.total_amount,
         o.created_at,
@@ -75,7 +84,8 @@ class OrderListHandler {
       JOIN product_view p ON p.id = oi.product_id
       WHERE o.user_id = ${query.userId}
       ${query.status ? sql`AND o.status = ${query.status}` : sql``}
-      GROUP BY o.id
+      -- 뷰에는 PK가 없어 GROUP BY o.id만 쓰면 42803 오류가 난다. SELECT한 컬럼을 모두 적는다
+      GROUP BY o.id, o.status, o.total_amount, o.created_at
       ORDER BY o.created_at DESC
       LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}
     `);
@@ -97,66 +107,75 @@ class OrderListHandler {
 
 상태를 저장하는 대신 **상태 변경 이벤트**를 순서대로 저장.
 
-> **트랜잭션 API 동작 원리·격리 수준·lock 사용법·pessimistic vs optimistic concurrency 일반 이론**은 [database.md](database.md#6-transaction-isolation-levels)에 정식 정의가 있다. 아래 `EventStore.append()`는 Event Store 고유의 version check 로직을 위해 `db.transaction()` API를 호출자로서 사용한다.
+> **트랜잭션 API 동작 원리·격리 수준·lock 사용법·pessimistic vs optimistic concurrency 일반 이론**은 [database.md](database.md#6-transaction-isolation-levels)에 정식 정의가 있다. 아래 `EventStore.append()`는 Event Store 고유의 version check를 PK 제약으로 한다.
 
 ```typescript
-// 이벤트 정의
+// 이벤트 정의 — JSONB에 저장하므로 Date 대신 ISO 문자열을 쓴다 (Date는 읽을 때 문자열로 바뀐다)
 type OrderEvent =
-  | { type: 'OrderCreated'; data: { userId: string; createdAt: Date } }
+  | { type: 'OrderCreated'; data: { userId: string; createdAt: string } }
   | { type: 'ItemAdded'; data: { productId: string; quantity: number; price: number } }
   | { type: 'ItemRemoved'; data: { productId: string } }
-  | { type: 'OrderSubmitted'; data: { submittedAt: Date } }
-  | { type: 'OrderCancelled'; data: { reason: string; cancelledAt: Date } };
+  | { type: 'OrderSubmitted'; data: { submittedAt: string } }
+  | { type: 'OrderCancelled'; data: { reason: string; cancelledAt: string } };
+
+const eventsTable = pgTable('events', {
+  aggregateId: uuid('aggregate_id').notNull(),
+  version: integer('version').notNull(),
+  eventType: varchar('event_type', { length: 100 }).$type<OrderEvent['type']>().notNull(),
+  data: jsonb('data').$type<OrderEvent['data']>().notNull(), // 객체 그대로 저장한다
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  // 동시 append를 막는 것은 이 제약이다. MAX(version)을 읽고 비교하는 것만으로는 둘 다 통과한다
+  primaryKey({ columns: [table.aggregateId, table.version] }),
+]);
 
 // Event Store
 class EventStore {
   async append(aggregateId: string, events: OrderEvent[], expectedVersion: number): Promise<void> {
-    await db.transaction(async (tx) => {
-      // Event Store 고유: version check로 동시 append 충돌 감지
-      const [current] = await tx.execute(sql`
-        SELECT MAX(version) as version FROM events
-        WHERE aggregate_id = ${aggregateId}
-      `);
-
-      if ((current.version ?? 0) !== expectedVersion) {
-        throw new ConcurrencyError('Aggregate was modified');
-      }
-
-      // 이벤트 저장
-      for (let i = 0; i < events.length; i++) {
-        await tx.insert(eventsTable).values({
-          aggregateId,
-          version: expectedVersion + i + 1,
-          eventType: events[i].type,
-          data: JSON.stringify(events[i].data),
-          createdAt: new Date(),
-        });
-      }
-    });
+    if (events.length === 0) return;
+    try {
+      // 한 INSERT라 전부 저장되거나 전부 실패한다. outbox 기록도 필요하면 트랜잭션으로 묶는다
+      await db.insert(eventsTable).values(events.map((event, i) => ({
+        aggregateId,
+        version: expectedVersion + i + 1,
+        eventType: event.type,
+        data: event.data,
+      })));
+    } catch (err) {
+      // 같은 버전이 이미 있다 = 읽은 뒤에 다른 요청이 먼저 append했다
+      if (pgErrorCode(err) === '23505') throw new ConcurrencyError('Aggregate was modified.');
+      throw err;
+    }
   }
 
-  async getEvents(aggregateId: string): Promise<OrderEvent[]> {
-    const rows = await db.query.events.findMany({
-      where: eq(eventsTable.aggregateId, aggregateId),
-      orderBy: asc(eventsTable.version),
-    });
-    return rows.map(r => ({ type: r.eventType, data: JSON.parse(r.data) }));
+  async getEvents(aggregateId: string, afterVersion = 0): Promise<OrderEvent[]> {
+    const rows = await db.select()
+      .from(eventsTable)
+      .where(and(eq(eventsTable.aggregateId, aggregateId), gt(eventsTable.version, afterVersion)))
+      .orderBy(asc(eventsTable.version));
+    return rows.map(r => ({ type: r.eventType, data: r.data }) as OrderEvent);
   }
 }
 
-// Aggregate 복원 (이벤트 리플레이)
-class Order {
-  private state: OrderState = { status: 'draft', items: [], totalAmount: 0 };
+// Aggregate 복원 (이벤트 리플레이). 상태를 저장하는 domain-driven-design.md의 Order와는 다른 모델이다
+class EventSourcedOrder {
+  version = 0;
 
-  static fromEvents(events: OrderEvent[]): Order {
-    const order = new Order();
-    for (const event of events) {
-      order.apply(event);
-    }
+  constructor(
+    readonly id: string,
+    private state: OrderState = { status: 'draft', items: [], totalAmount: 0 },
+  ) {}
+
+  static fromSnapshot(id: string, version: number, state: OrderState): EventSourcedOrder {
+    const order = new EventSourcedOrder(id, state);
+    order.version = version;
     return order;
   }
 
-  private apply(event: OrderEvent): void {
+  getState(): OrderState { return this.state; }
+
+  apply(event: OrderEvent): void {
+    this.version++;
     switch (event.type) {
       case 'OrderCreated':
         this.state.status = 'draft';
@@ -169,13 +188,25 @@ class Order {
         });
         this.recalculate();
         break;
+      case 'ItemRemoved':
+        this.state.items = this.state.items.filter(i => i.productId !== event.data.productId);
+        this.recalculate();
+        break;
       case 'OrderSubmitted':
         this.state.status = 'submitted';
         break;
       case 'OrderCancelled':
         this.state.status = 'cancelled';
         break;
+      default: {
+        const unhandled: never = event; // 이벤트를 추가하고 case를 빠뜨리면 컴파일 오류가 난다
+        throw new Error(`Unhandled event: ${JSON.stringify(unhandled)}`);
+      }
     }
+  }
+
+  private recalculate(): void {
+    this.state.totalAmount = this.state.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   }
 }
 ```
@@ -185,34 +216,33 @@ class Order {
 이벤트가 많아지면 리플레이가 느려짐 → 주기적으로 스냅샷 저장.
 
 ```typescript
-async function loadAggregate(aggregateId: string): Promise<Order> {
-  // 마지막 스냅샷부터 로드
-  const snapshot = await db.query.snapshots.findFirst({
-    where: eq(snapshots.aggregateId, aggregateId),
-    orderBy: desc(snapshots.version),
-  });
-
-  const fromVersion = snapshot?.version ?? 0;
-  const events = await eventStore.getEventsSince(aggregateId, fromVersion);
+async function loadAggregate(aggregateId: string): Promise<EventSourcedOrder> {
+  // 마지막 스냅샷부터 로드 (snapshots: PK (aggregate_id, version), state JSONB)
+  const [snapshot] = await db.select()
+    .from(snapshots)
+    .where(eq(snapshots.aggregateId, aggregateId))
+    .orderBy(desc(snapshots.version))
+    .limit(1);
 
   const order = snapshot
-    ? Order.fromSnapshot(snapshot.state)
-    : new Order();
+    ? EventSourcedOrder.fromSnapshot(aggregateId, snapshot.version, snapshot.state)
+    : new EventSourcedOrder(aggregateId);
 
+  const events = await eventStore.getEvents(aggregateId, order.version);
   for (const event of events) {
     order.apply(event);
   }
+  if (order.version === 0) throw new NotFoundError('Order', aggregateId);
+
+  // 스냅샷 뒤로 100개 넘게 쌓였으면 새로 저장한다.
+  // version % 100 === 0은 이벤트를 한 번에 여러 개 append하면 건너뛴다
+  if (order.version - (snapshot?.version ?? 0) >= 100) {
+    await db.insert(snapshots)
+      .values({ aggregateId, version: order.version, state: order.getState() })
+      .onConflictDoNothing(); // 다른 요청이 먼저 저장했다
+  }
 
   return order;
-}
-
-// 매 100 이벤트마다 스냅샷
-if (order.version % 100 === 0) {
-  await db.insert(snapshots).values({
-    aggregateId: order.id,
-    version: order.version,
-    state: JSON.stringify(order.getState()),
-  });
 }
 ```
 
@@ -244,17 +274,23 @@ REFRESH MATERIALIZED VIEW CONCURRENTLY order_summary;
 ```
 
 ```typescript
-// 주기적 갱신 (BullMQ)
-await refreshQueue.add('refresh-views', {}, {
-  repeat: { every: 300000 }, // 5분마다
-});
+// 주기적 갱신 (BullMQ) — connection·producerConnection은 message-queues.md 참고
+const refreshQueue = new Queue('refresh-views', { connection: producerConnection });
+await refreshQueue.upsertJobScheduler(
+  'refresh-order-summary',
+  { every: 300_000 }, // 5분마다
+  { name: 'refresh-views' },
+);
 
 const worker = new Worker('refresh-views', async () => {
   await db.execute(sql`
     REFRESH MATERIALIZED VIEW CONCURRENTLY order_summary
   `);
-});
+}, { connection });
+worker.on('error', (err) => console.error('Worker error:', err.message));
 ```
+
+PostgreSQL 17부터 갱신이 제한된 `search_path`로 실행된다. 뷰가 부르는 함수가 테이블을 스키마 없이 참조하면 실패하므로 함수에 `SET search_path = public`을 붙인다.
 
 ## ETL vs ELT
 
@@ -279,56 +315,90 @@ CREATE PUBLICATION order_changes FOR TABLE orders, order_items;
 CREATE SUBSCRIPTION order_sync
   CONNECTION 'host=source-db dbname=app'
   PUBLICATION order_changes;
+
+-- 앱이 직접 읽을 때 쓰는 slot (아래 예시). 한 번만 만든다
+SELECT pg_create_logical_replication_slot('order_slot', 'pgoutput');
 ```
+
+* 원본 DB에 `wal_level = logical`이 필요하다(재시작 필요). PostgreSQL 19부터는 `replica`에서도 slot을 만들면 자동으로 켜진다.
+* **slot을 읽지 않으면 WAL이 계속 쌓여 디스크가 찬다.** `max_slot_wal_keep_size`로 상한을 두고 `pg_replication_slots`를 감시한다. 18부터는 `idle_replication_slot_timeout`도 있다.
 
 ### WAL 기반 CDC (Debezium 개념)
 
 ```typescript
 // pg-logical-replication으로 변경 감지
-import { LogicalReplicationService, PgoutputPlugin } from 'pg-logical-replication';
-
-const service = new LogicalReplicationService({
-  connectionString: 'postgresql://...',
-});
+import { LogicalReplicationService, PgoutputPlugin, type Pgoutput } from 'pg-logical-replication';
 
 const plugin = new PgoutputPlugin({
   protoVersion: 1,
   publicationNames: ['order_changes'],
 });
 
-service.on('data', (lsn, log) => {
-  if (log.tag === 'insert') {
-    console.log('New row:', log.relation.name, log.new);
-    // Read model 업데이트, 캐시 무효화 등
-  }
-  if (log.tag === 'update') {
-    console.log('Updated:', log.relation.name, log.new);
-  }
-  if (log.tag === 'delete') {
-    console.log('Deleted:', log.relation.name, log.old);
-  }
-});
+// 연결이 끊기거나 처리에 실패하면 돌아온다. 간격을 두고 다시 호출하면 마지막 ack 뒤부터 다시 받는다.
+// service를 재사용하면 「받은 위치」부터 시작해 실패한 변경을 건너뛰므로 매번 새로 만든다
+async function consumeChanges(): Promise<void> {
+  const service = new LogicalReplicationService({ connectionString: 'postgresql://...' }, {
+    // 기본값은 받자마자 ack라 처리에 실패한 변경이 유실된다. auto: false만 주면 10초 타이머가 ack한다
+    acknowledge: { auto: false, timeoutSeconds: 0 },
+    flowControl: { enabled: true }, // 앞 핸들러가 끝난 뒤 다음 메시지를 받는다
+  });
+  let processedLsn = '0/00000000';
+  let failed = false;
 
-service.subscribe(plugin, 'order_slot');
+  service.on('data', async (_lsn: string, log: Pgoutput.Message) => {
+    if (failed) return; // 뒤의 변경을 ack하면 실패한 변경까지 처리한 것이 된다
+    try {
+      // 같은 변경이 다시 올 수 있다 → 멱등하게 반영한다
+      if (log.tag === 'insert' || log.tag === 'update') await upsertReadModel(log.relation.name, log.new);
+      // 기본 replica identity에서 log.old는 null이고 PK만 log.key로 온다
+      if (log.tag === 'delete') await deleteFromReadModel(log.relation.name, log.key);
+      if (log.tag === 'commit' && log.commitEndLsn) {
+        processedLsn = log.commitEndLsn;
+        await service.acknowledge(processedLsn); // 트랜잭션을 다 처리한 뒤에만 ack
+      }
+    } catch (err) {
+      failed = true;
+      console.error('CDC handler failed:', err);
+      await service.stop();
+    }
+  });
+  // 서버가 요구하면 처리한 위치로 답한다. 답하지 않으면 wal_sender_timeout(60초)에 끊긴다
+  service.on('heartbeat', (_lsn, _timestamp, shouldRespond) => {
+    if (shouldRespond) void service.acknowledge(processedLsn);
+  });
+  service.on('error', (err) => console.error('Replication error:', err.message));
+
+  await service.subscribe(plugin, 'order_slot');
+}
 ```
 
 ### 간단한 Polling 기반 CDC
 
-```typescript
-// updated_at 기반 polling (간단하지만 효과적)
-let lastSync = new Date('2024-01-01');
+`updated_at > 마지막 시각`만 조회하면 **늦게 커밋된 트랜잭션의 변경을 영구히 놓친다**(`updated_at`은 커밋 시각이 아니다). DELETE도 감지하지 못한다. [Outbox](message-queues.md#outbox-pattern-transactional-outbox)나 WAL CDC를 먼저 고려하고, 아래 방식은 재처리와 DELETE 누락을 받아들일 수 있을 때만 쓴다.
 
-setInterval(async () => {
-  const changes = await db.query.orders.findMany({
-    where: gt(orders.updatedAt, lastSync),
-    orderBy: asc(orders.updatedAt),
-  });
+```typescript
+// updated_at 기반 polling — setInterval은 겹쳐 실행되므로 upsertJobScheduler로 돌린다
+async function pollChanges(): Promise<void> {
+  // 커서를 메모리에만 두면 재시작할 때 처음부터 다시 돈다
+  const [cursor] = await db.select().from(syncCursors).where(eq(syncCursors.name, 'orders'));
+  // 5분을 겹쳐 읽는다 — 가장 긴 쓰기 트랜잭션보다 길어야 한다
+  const since = new Date((cursor?.lastSync.getTime() ?? 0) - 5 * 60_000);
+
+  const changes = await db.select()
+    .from(orders)
+    .where(gt(orders.updatedAt, since))
+    .orderBy(asc(orders.updatedAt));
 
   for (const order of changes) {
-    await syncToReadModel(order);
-    lastSync = order.updatedAt;
+    await syncToReadModel(order); // 같은 행이 여러 번 온다 → upsert로 멱등하게
   }
-}, 5000);
+
+  const lastSync = changes.at(-1)?.updatedAt;
+  if (!lastSync) return;
+  await db.insert(syncCursors)
+    .values({ name: 'orders', lastSync })
+    .onConflictDoUpdate({ target: syncCursors.name, set: { lastSync } });
+}
 ```
 
 ## 실무 가이드라인

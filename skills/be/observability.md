@@ -29,9 +29,9 @@ Traces  — 어떤 경로로 일어났는가 (요청 흐름 추적)
 ### 로깅 원칙
 
 * **JSON 형식** — 파싱, 검색, 집계가 쉬움
-* **요청별 context** — requestId, userId를 모든 로그에 포함
+* **요청별 context** — 요청 ID(Fastify 기본 키는 `reqId`), userId를 모든 로그에 포함
 * **레벨 분리** — error/warn/info/debug를 적절히 사용
-* **민감 정보 제거** — password, token, 카드번호 등 redact
+* **민감 정보 제거** — password, token, 카드번호 등 redact. 이름으로 가리는 redact가 못 잡는 URL 쿼리스트링과 DB 오류의 바인딩 값은 serializer로 뺀다
 
 > **Fastify + Pino 설정**(transport, redact, genReqId)과 **request-scoped child logger 패턴**은 [fastify/observability.md](fastify/observability.md#fastify--pino-설정)에 정식 정의가 있다.
 > 이 파일은 framework 중립 logging 이론에 집중한다.
@@ -79,6 +79,42 @@ logger.info({
 }, 'Transfer completed successfully');
 ```
 
+### 오류 serializer
+
+`DrizzleQueryError`의 message·stack에는 바인딩 값(이메일, 토큰 등)이, pg `DatabaseError`의 detail에는 충돌한 컬럼 값이 그대로 들어 있다. 원인 파악에 필요한 필드만 골라 남긴다. Pino의 `serializers.err`에 넣는다.
+
+```typescript
+// lib/serialize-error.ts
+import { DrizzleQueryError } from 'drizzle-orm';
+import { DatabaseError } from 'pg';
+
+export interface SerializedError {
+  type: string;
+  message: string;
+  stack: string;
+  [key: string]: unknown;
+}
+
+export function serializeError(error: unknown): SerializedError {
+  if (!(error instanceof Error)) return { type: typeof error, message: 'Non-error thrown', stack: '' };
+
+  const isDbError = error instanceof DrizzleQueryError || error instanceof DatabaseError;
+  const { code, constraint, table } = error as { code?: string; constraint?: string; table?: string };
+
+  return {
+    type: error.name,
+    message: isDbError ? 'Database query failed' : error.message,
+    // stack의 첫 줄에는 message가 반복되므로 "    at …" 줄만 남긴다
+    stack: (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).join('\n'),
+    code,
+    constraint,
+    table,
+    ...(error instanceof DrizzleQueryError && { query: error.query }), // $1 자리표시자만 있다
+    ...(error.cause !== undefined && { cause: serializeError(error.cause) }),
+  };
+}
+```
+
 ## 3. Metrics (Prometheus)
 
 ### 핵심 메트릭 (RED Method)
@@ -92,7 +128,7 @@ RED는 **request-driven system**을 관찰하는 데 적합한 방법론이다. 
 ### 커스텀 비즈니스 메트릭
 
 ```typescript
-import { Counter, Histogram, Gauge } from 'prom-client';
+import { Counter, Histogram, Gauge } from '@prometheus-io/client'; // prom-client는 deprecated
 
 // 주문 생성 카운터
 const orderCounter = new Counter({
@@ -127,7 +163,9 @@ timer();  // 자동으로 duration 기록
 * **Histogram** — 분포 (응답 시간, payload 크기) — p50, p95, p99 계산 가능
 * **Gauge** — 현재 값 (커넥션 수, 큐 크기) — 증감 가능
 
-> **Fastify의 `fastify-metrics` plugin 설정**(histogram buckets, `/metrics` endpoint)은 [fastify/observability.md](fastify/observability.md#fastify-metrics)에 정식 정의가 있다.
+label에는 값의 종류가 정해진 것만 넣는다. userId나 원본 URL을 넣으면 시계열이 값마다 생겨 Prometheus 메모리가 터진다.
+
+> **Fastify의 `fastify-metrics` plugin 설정**(histogram buckets, 내부 포트의 `/metrics` endpoint)은 [fastify/observability.md](fastify/observability.md#fastify-metrics)에 정식 정의가 있다.
 
 ## 4. Tracing (OpenTelemetry)
 
@@ -178,31 +216,16 @@ Sentry는 에러를 **스택 트레이스, 사용자 컨텍스트, 브레드크�
 ### 원칙
 
 * **4xx는 보고하지 않음** — 클라이언트 에러는 noise
-* **PII 제거** — `beforeSend` hook에서 authorization, cookie 등 제거
+* **PII는 수집 단계에서 끈다** — v11은 `dataCollection`을 비워 두면 요청·응답 body, 사용자 정보, DB 바인딩 값, 지역 변수를 기본으로 보낸다([MIGRATION](https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md)). `beforeSend`에서 헤더 몇 개를 지우는 것으로는 부족하다
 * **Sampling** — 트래픽이 많으면 `tracesSampleRate`로 일부만 수집
-* **User context 포함** — `Sentry.captureException(err, { user })`로 재현 가능하게
+* **User context 포함** — `Sentry.setUser({ id })`로 ID만. 이메일·이름은 넣지 않는다
 
 ### 기본 설정
 
-```typescript
-import * as Sentry from '@sentry/node';
+앱보다 먼저 불러와야 하므로 `Sentry.init`은 별도 파일(`instrument.ts`)에 두고 `node --import`로 실행한다. framework별 코드는 다음에 정식 정의가 있다.
 
-Sentry.init({
-  dsn: process.env.SENTRY_DSN,
-  environment: process.env.NODE_ENV,
-  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
-  beforeSend(event) {
-    // PII 제거
-    if (event.request?.headers) {
-      delete event.request.headers.authorization;
-      delete event.request.headers.cookie;
-    }
-    return event;
-  },
-});
-```
-
-> **Fastify Sentry plugin 통합**(`onError` hook으로 5xx만 보고, requestId/userId tag)은 [fastify/observability.md](fastify/observability.md#sentry-plugin)와 [fastify/error-handling.md](fastify/error-handling.md#onerror-hook--sentry-통합)에 정식 정의가 있다.
+> **Fastify**(`dataCollection`, `fastifyIntegration`으로 5xx만 보고, requestId tag): [fastify/observability.md](fastify/observability.md#sentry-plugin)
+> **NestJS**(`@sentry/nestjs`): [nestjs/observability.md](nestjs/observability.md)
 
 ## 6. Health Checks
 
@@ -216,20 +239,20 @@ Sentry.init({
 ### 원칙
 
 * **Liveness는 단순하게** — HTTP 200 반환만 (DB 상태 체크 X)
-* **Readiness는 의존성 포함** — DB, Redis, 외부 서비스 연결 상태 확인
-* **Readiness 실패는 일시적** — 의존성이 복구되면 자동으로 트래픽 재개
+* **Readiness는 의존성 포함** — DB, Redis처럼 없으면 요청을 처리할 수 없는 것만 확인. 실패하면 본문이 아니라 상태 코드 503으로 알린다
+* **Readiness 실패는 일시적** — 의존성이 복구되면 자동으로 트래픽 재개. 플랫폼에 따라 [재시작으로 이어지기도 한다](resilience.md#health-check-패턴)
 * **Graceful Shutdown 중에는 Readiness 실패** — 새 트래픽 차단, 진행 중 요청 완료 대기
 
-> **Fastify health check routes 구현**(liveness `/health`, readiness `/ready`, DB/Redis ping)은 [fastify/observability.md](fastify/observability.md#health-check-routes)에 정식 정의가 있다.
+> **Fastify health check routes 구현**(liveness `/health/live`, readiness `/health/ready`, DB/Redis ping)은 [fastify/observability.md](fastify/observability.md#health-check-routes)에 정식 정의가 있다.
 > **Graceful Shutdown 패턴 이론**은 [resilience.md](resilience.md#graceful-shutdown)에 정식 정의가 있다.
 
 ## 7. 핵심 원칙 요약
 
 1. **구조화된 로그만** — JSON 형식, 검색/집계 가능
-2. **Request ID 전파** — 모든 로그에 requestId 포함
-3. **민감 정보 마스킹** — redact 설정 필수
+2. **Request ID 전파** — 모든 로그에 요청 ID 포함
+3. **민감 정보 마스킹** — redact와 오류 serializer 설정 필수
 4. **RED 메트릭 기본** — Rate, Errors, Duration
-5. **Health check 2종** — `/health` (liveness), `/ready` (readiness)
+5. **Health check 2종** — `/health/live` (liveness), `/health/ready` (readiness)
 6. **Graceful shutdown** — 진행 중 요청 완료 후 종료
 
 ---
@@ -238,7 +261,7 @@ Sentry.init({
 
 - [fastify/observability.md](fastify/observability.md) — Fastify + Pino 설정, fastify-metrics, OTel instrumentation, Sentry plugin, health routes
 - [debugging.md](debugging.md) — 로그 기반 디버깅·trace 연계
-- [error-handling.md](error-handling.md) — 에러 serializer·Pino redact
+- [error-handling.md](error-handling.md) — AppError 계층·에러 처리 원칙
 - [resilience.md](resilience.md) — Graceful Shutdown
 - [performance.md](performance.md) — 메트릭·APM 통합
 - [message-queues.md](message-queues.md) — BullMQ 메트릭·worker 로깅

@@ -1,6 +1,6 @@
 # Fastify Architecture
 
-> 이 파일은 **Fastify 5** 전용 구현을 다룬다.
+> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
 > Framework-agnostic 아키텍처 원칙(Layered, Service Layer, Event-Driven)은 [../architecture.md](../architecture.md)를 참조하라.
 
 ## 목차
@@ -54,39 +54,87 @@ fastify.register(async function parent(instance) {
 import fp from 'fastify-plugin';
 
 // fp로 감싸면 부모 scope에 decorator가 노출됨
-export default fp(async function dbPlugin(fastify) {
-  const db = drizzle(pool, { schema });
-  fastify.decorate('db', db);
+export default fp<{ databaseUrl: string }>(async function dbPlugin(fastify, { databaseUrl }) {
+  const pool = new Pool({ connectionString: databaseUrl });
+  fastify.decorate('db', drizzle(pool, { schema }));
 }, {
   name: 'db-plugin',
   dependencies: [], // 의존하는 다른 plugin 명시
 });
 ```
 
+> pool 오류 처리와 종료까지 포함한 전체 `dbPlugin`은 [./resilience.md](./resilience.md#onclose-hook)에 정식 정의가 있다.
+
 ## Plugin 등록 순서
 
 ```typescript
 // app.ts — 순서가 중요!
-const app = Fastify({ logger: true });
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import { genReqId } from './config/logger.js';
+import authPlugin from './plugins/auth.js';
+import authorizePlugin from './plugins/authorize.js';
+import dbPlugin from './plugins/db.js';
+import errorHandlerPlugin from './plugins/error-handler.js';
+import lifecyclePlugin from './plugins/lifecycle.js';
+import rateLimitPlugin from './plugins/rate-limit.js';
+import redisPlugin from './plugins/redis.js';
+import servicePlugin from './plugins/services.js';
+import authRoutes from './routes/auth/index.js';
+import healthRoutes from './routes/health/index.js';
+import orderRoutes from './routes/orders/index.js';
+import userRoutes from './routes/users/index.js';
 
-// 1. Infrastructure plugins (DB, Redis, etc.)
-await app.register(dbPlugin);
-await app.register(redisPlugin);
+// 설정은 인자로 받는다. plugin이 환경 변수를 직접 읽으면 테스트가 개발 DB에 붙을 수 있다
+export interface BuildAppOptions {
+  databaseUrl: string;
+  redisUrl?: string; // 없으면 rate limit을 프로세스 메모리에 센다 (테스트용)
+  accessSecret: string;
+  refreshSecret: string;
+  allowedOrigins: string[];
+  trustProxy?: string[]; // 앞단 프록시의 CIDR
+  logger?: FastifyServerOptions['logger'];
+}
 
-// 2. Utility plugins (auth, error handler, CORS)
-await app.register(corsPlugin);
-await app.register(authPlugin);
-await app.register(errorHandlerPlugin);
+export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: options.logger ?? true,
+    genReqId,
+    trustProxy: options.trustProxy ?? false,
+  });
 
-// 3. Application plugins (routes)
-await app.register(userRoutes, { prefix: '/api/v1/users' });
-await app.register(orderRoutes, { prefix: '/api/v1/orders' });
+  // 1. Infrastructure plugins (종료 상태, DB, Redis)
+  await app.register(lifecyclePlugin);
+  await app.register(dbPlugin, { databaseUrl: options.databaseUrl });
+  if (options.redisUrl) await app.register(redisPlugin, { redisUrl: options.redisUrl });
 
-// 4. Health check (인프라 plugin 이후)
-await app.register(healthCheckPlugin);
+  // 2. Utility plugins (error handler, 보안 헤더, CORS, rate limit, auth, services)
+  await app.register(errorHandlerPlugin);
+  await app.register(helmet);
+  await app.register(cors, {
+    origin: options.allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], // 기본값은 GET·HEAD·POST뿐
+  });
+  await app.register(rateLimitPlugin, { redis: options.redisUrl ? app.redis : undefined });
+  await app.register(authPlugin, options);
+  await app.register(authorizePlugin, options);
+  await app.register(servicePlugin);
+
+  // 3. Application plugins (routes)
+  await app.register(authRoutes, { prefix: '/api/v1/auth' });
+  await app.register(userRoutes, { prefix: '/api/v1/users' });
+  await app.register(orderRoutes, { prefix: '/api/v1/orders' });
+
+  // 4. Health check (인프라 plugin 이후)
+  await app.register(healthRoutes);
+
+  return app;
+}
 ```
 
-순서 규칙: **Infrastructure → Utility → Application → Health**. 하위 plugin은 상위에 등록된 decorator에 접근할 수 있다.
+순서 규칙: **Infrastructure → Utility → Application → Health**. 하위 plugin은 상위에 등록된 decorator에 접근할 수 있다. rate limit은 라우트보다 먼저 등록해야 모든 라우트에 걸린다.
 
 ## Dependency Injection via Decorators
 
@@ -101,15 +149,16 @@ import fp from 'fastify-plugin';
 
 export default fp(async function servicePlugin(fastify) {
   // Repository 계층
-  const userRepo = new UserRepository(fastify.db);
   const orderRepo = new OrderRepository(fastify.db);
   const productRepo = new ProductRepository(fastify.db);
 
   // Service 계층 (repository 주입)
-  const userService = new UserService(userRepo);
+  const sessionService = new SessionService(fastify.db);
+  const userService = new UserService(fastify.db, sessionService);
   const orderService = new OrderService(orderRepo, productRepo);
 
   // Fastify 인스턴스에 등록
+  fastify.decorate('sessionService', sessionService);
   fastify.decorate('userService', userService);
   fastify.decorate('orderService', orderService);
 }, {
@@ -120,7 +169,7 @@ export default fp(async function servicePlugin(fastify) {
 // TypeScript 타입 확장
 declare module 'fastify' {
   interface FastifyInstance {
-    db: DrizzleDB;
+    sessionService: SessionService;
     userService: UserService;
     orderService: OrderService;
   }
@@ -130,11 +179,10 @@ declare module 'fastify' {
 ### Handler에서 사용
 
 ```typescript
-import { FastifyRequest } from 'fastify';
-
-export async function getUser(request: FastifyRequest<{ Params: { id: string } }>) {
-  // request.server를 통해 service 접근
-  return request.server.userService.findById(request.params.id);
+export async function getOrder(request: FastifyRequest<{ Params: { id: number } }>) {
+  // request.server를 통해 service 접근. 소유자 조건은 쿼리에 들어가고, 남의 주문이면 404
+  const order = await request.server.orderService.findOwned(request.params.id, Number(request.user.sub));
+  return { data: order };
 }
 ```
 
@@ -142,12 +190,13 @@ export async function getUser(request: FastifyRequest<{ Params: { id: string } }
 
 ```typescript
 // routes/orders/handler.ts — HTTP 관심사만
-import { FastifyRequest, FastifyReply } from 'fastify';
-import type { CreateOrderInput } from '../../shared/types.js';
-
-export async function createOrder(request: FastifyRequest, reply: FastifyReply) {
-  const { userId, items } = request.body as CreateOrderInput;
-  const order = await request.server.orderService.create(userId, items);
+export async function createOrder(
+  request: FastifyRequest<{ Body: { items: OrderItemInput[] } }>,
+  reply: FastifyReply,
+) {
+  // 사용자 ID는 검증된 토큰에서만 얻는다. body의 userId를 쓰면 남의 계정으로 주문할 수 있다
+  const userId = Number(request.user.sub);
+  const order = await request.server.orderService.create(userId, request.body.items);
   return reply.code(201).send({ data: order });
 }
 ```
@@ -162,14 +211,18 @@ Fastify 기반 BE 프로젝트의 권장 디렉토리 구조:
 apps/server/
 ├── src/
 │   ├── app.ts            # Fastify 인스턴스 생성 (buildApp)
-│   ├── server.ts         # 서버 시작 (listen, signal handler)
+│   ├── server.ts         # 환경 변수 읽기, 서버 시작 (listen, signal handler)
 │   ├── plugins/          # Fastify plugins
+│   │   ├── lifecycle.ts  # 종료 상태
 │   │   ├── db.ts
+│   │   ├── redis.ts
 │   │   ├── auth.ts
-│   │   ├── cors.ts
+│   │   ├── authorize.ts
+│   │   ├── rate-limit.ts
 │   │   ├── error-handler.ts
 │   │   └── services.ts
 │   ├── routes/           # Route plugins (도메인별)
+│   │   ├── auth/
 │   │   ├── users/
 │   │   │   ├── index.ts   # route registration
 │   │   │   ├── schema.ts  # JSON Schema
@@ -188,5 +241,6 @@ apps/server/
 
 - [../architecture.md](../architecture.md) — Layered architecture, Service Layer Pattern, Event-driven architecture 원칙
 - [./api-design.md](./api-design.md) — Fastify Route plugin, JSON Schema, hooks
+- [./security.md](./security.md) — `authPlugin`, `authorizePlugin`, `rateLimitPlugin` 구현
 - [./error-handling.md](./error-handling.md) — `setErrorHandler`, error hooks
 - [../domain-driven-design.md](../domain-driven-design.md) — Aggregate, Bounded Context

@@ -74,13 +74,13 @@ hooks:
   - 관찰 가능성(Observability) — Structured logging, metrics, tracing
   - 보안(Security) — Input validation, authN/authZ, encryption, 모든 레이어에서 방어
 
-- Framework variant: Fastify 5 **또는** NestJS 11
+- Framework variant: Fastify 5 **또는** NestJS 12(11 포함)
   - 기존 프로젝트: package.json 의 @nestjs/core / fastify 의존성으로 자동 판별
   - 신규 프로젝트: 반드시 사용자에게 질문 (추측 금지)
   - 결정 후 해당 variant 파일(be/fastify/* 또는 be/nestjs/*) 우선 참조
 
 - 기술 스택 (framework-agnostic 공통):
-  - Language/Runtime: TypeScript strict, Node.js 22+
+  - Language/Runtime: TypeScript strict, Node.js 24+
   - DB/ORM: PostgreSQL 16+, Drizzle ORM
   - Cache/Queue: Redis, BullMQ
   - Logging: Pino (structured JSON)
