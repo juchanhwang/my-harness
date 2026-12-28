@@ -41,7 +41,7 @@ hooks:
 
 ## 도메인 Knowledge (fe skill)
 
-`fe` skill 은 frontmatter(`skills: [fe]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/fe/SKILL.md` — 태스크-지식 매핑 테이블, 기술 스택 정의, vercel 플러그인 자동 주입 목록 포함).
+`fe` skill 은 frontmatter(`skills: [fe]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/fe/SKILL.md` — 태스크-지식 매핑 테이블, 기술 스택 정의, Next.js 공식 문서 위치 표 포함).
 
 컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("fe")`를 직접 호출한다.
 
@@ -73,7 +73,10 @@ hooks:
 - 컴포넌트 분리: 변경 이유가 2개 이상이면 분리 (architecture.md §5)
 - 성능: 신규 코드는 React Compiler 우선 → 측정 후 수동 메모이제이션 (performance-react-rendering.md)
 - Server Actions: ActionResult<T> 판별 유니온 반환, 권한 검증은 Server Action 진입 시점에서 (forms.md §5)
-- Next.js 기본 주제(App Router, Server Actions, Cache Components, proxy.ts, Turbopack, shadcn CLI, React 64 rules)는 vercel 플러그인이 자동 주입 — 별도 Read 불필요
+- Next.js 공식 API가 걸린 작업은 해당 문서를 Read한다 (기본 경로 ~/.claude/skills/fe/):
+  - App Router·라우팅·Server Actions: vendor/vercel/nextjs/index.md (세부는 같은 폴더의 references/)
+  - Cache Components: vendor/vercel/next-cache-components/index.md
+  - proxy.ts: architecture.md §3.3 / Turbopack: build-optimization.md §3.4 / React 렌더링 성능: performance-react-rendering.md
 
 - 안티패턴:
   - 서버 데이터를 Zustand에 저장
@@ -89,7 +92,7 @@ frontmatter 로 자동 주입된 `fe` SKILL.md 의 **태스크-지식 매핑 테
 
 형식: `"작업 전 다음 파일을 Read하고 그 내용을 기반으로 작업하라: [파일 경로]"`
 
-> ⚡ SKILL.md 매핑 테이블에서 `⚡` 표시된 행(이미지/폰트, 라우팅/네비게이션, Server Actions 등)은 vercel 플러그인이 자동 주입하므로, **FE 고유 보조 파일만** Read 지시에 포함한다.
+> ⚡ SKILL.md 매핑 테이블에서 `⚡` 표시된 행(이미지/폰트, 라우팅/네비게이션, Server Actions 등)은 **vendor 문서(`~/.claude/skills/fe/vendor/vercel/`)와 FE 고유 보조 파일을 모두** Read 지시에 포함한다. sub-agent는 SKILL.md를 보지 못하므로 파일 경로를 그대로 적는다.
 
 ### 3. 플랜 모드 워크플로우 (트리거 시 필수)
 

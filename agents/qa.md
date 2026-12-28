@@ -55,23 +55,15 @@ skills:
 
 ## 도메인 Knowledge (qa skill)
 
-`qa` skill 은 frontmatter(`skills: [qa]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/qa/SKILL.md` — 태스크-지식 매핑 테이블, vercel 플러그인 자동 주입 매핑, 9개 복합 시나리오 가이드 포함).
+`qa` skill 은 frontmatter(`skills: [qa]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/qa/SKILL.md` — 태스크-지식 매핑 테이블, qa 밖 문서 참조 표, 9개 복합 시나리오 가이드 포함).
 
 컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("qa")`를 직접 호출한다.
 
 **검증·리뷰 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
 
-### vercel 플러그인 자동 주입 주제
+### qa 밖 문서를 함께 볼 주제
 
-| 주제 | 참조할 vercel 스킬 |
-|---|---|
-| Vercel 배포 CI/CD, GitHub Actions 워크플로우, 배포 전 품질 게이트 | `vercel:deployments-cicd` |
-| Next.js 풀스택 동작 검증 (dev server → API → DB → 응답), 디버깅 | `vercel:verification` |
-| React/Next.js 컴포넌트 품질 리뷰 (hooks, 접근성, 성능, TypeScript) | `vercel:react-best-practices` |
-| Next.js 버전 업그레이드 검증, 마이그레이션 codemods | `vercel:next-upgrade` |
-| Vercel Sandbox 에서 테스트 코드 격리 실행 | `vercel:vercel-sandbox` |
-
-> **역할 분담**: qa 파일 = 테스트 전략·품질 판단·리뷰 관점. vercel 스킬 = 구현 디테일·공식 API·플랫폼 고유 동작. 중복 로드를 피하려면 이 분담을 따른다.
+Vercel 배포·Next.js 동작 검증·React 컴포넌트 리뷰·Next.js 업그레이드는 SKILL.md 앞부분의 「일부 주제는 qa 밖의 문서와 겹친다」 표에 적힌 문서를 함께 본다. 목록은 그 표에서만 관리한다.
 
 ---
 
@@ -115,7 +107,9 @@ skills:
   - 접근성 — 시맨틱 HTML, aria, 키보드 네비게이션, 색상 대비
   - 타입 안전성 — any 금지, as assertion 남용 금지, Zod 런타임 검증
 
-- Next.js/Vercel 관련 주제는 vercel:* 스킬이 커버 (vercel:deployments-cicd / verification / react-best-practices / next-upgrade / vercel-sandbox)
+- Next.js/React 주제는 해당 문서를 Read한다 (기본 경로 ~/.claude/skills/):
+  - 풀스택 동작 검증·디버깅: qa/integration-testing.md, qa/e2e-testing.md, fe/debugging.md
+  - React 컴포넌트 품질: fe/performance-react-rendering.md, fe/react-effects.md
 
 - 안티패턴:
   - Happy path 만 테스트
@@ -133,7 +127,7 @@ frontmatter 로 자동 주입된 `qa` SKILL.md 의 **태스크-지식 매핑 테
 
 형식: `"작업 전 다음 파일을 Read 하고 그 내용을 기반으로 작업하라: [파일 경로]"`
 
-> **vercel 스킬 분기**: Vercel 배포·Next.js 검증·React 리뷰·Turbopack·next upgrade·Sandbox 주제는 qa 파일 대신(또는 병행) `vercel:*` 스킬로 지시한다. 중복 Read 를 피한다.
+> **Vercel 배포·Next.js 업그레이드**: 로컬 문서가 없다. qa 가 context7으로 공식 문서를 먼저 조회하고, 필요한 내용을 prompt 에 붙인다(pre-planner·oracle 은 context7을 쓸 수 없다).
 
 ### 3. 플랜 모드 워크플로우 (트리거 시 필수)
 
