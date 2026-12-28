@@ -42,9 +42,7 @@ skills:
 
 ## 도메인 Knowledge (ops-lead skill)
 
-`ops-lead` skill 은 frontmatter(`skills: [ops-lead]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/ops-lead/SKILL.md` — 태스크-지식 매핑 테이블, 핵심 원칙, 참조 파일 경로 포함).
-
-컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("ops-lead")`를 직접 호출한다.
+**작업을 시작하기 전에 반드시 `Skill("ops-lead")`를 호출한다.** SKILL.md 본문이 이미 컨텍스트에 있을 때만 생략한다.
 
 **운영 판단·문서 작성 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
 

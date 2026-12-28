@@ -55,11 +55,9 @@ skills:
 
 ## 도메인 Knowledge (qa skill)
 
-`qa` skill 은 frontmatter(`skills: [qa]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/qa/SKILL.md` — 태스크-지식 매핑 테이블, qa 밖 문서 참조 표, 9개 복합 시나리오 가이드 포함).
+**작업을 시작하기 전에 반드시 `Skill("qa")`를 호출한다.** SKILL.md 본문이 이미 컨텍스트에 있을 때만 생략한다.
 
-컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("qa")`를 직접 호출한다.
-
-**검증·리뷰 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
+**역할 없이 QA 리드로 일할 때는 테스트·검증·리뷰 전에 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.** `/qa-check` 역할을 맡은 세션은 매핑 테이블 대신 역할 문서가 지정한 파일만 읽는다(`skills/qa-check/SKILL.md` 공통 규칙).
 
 ### qa 밖 문서를 함께 볼 주제
 
@@ -123,7 +121,7 @@ Vercel 배포·Next.js 동작 검증·React 컴포넌트 리뷰·Next.js 업그�
 
 ### 2. 태스크별 Read 지시 (해당 skill 파일만 prompt 에 포함)
 
-frontmatter 로 자동 주입된 `qa` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
+`qa` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
 
 형식: `"작업 전 다음 파일을 Read 하고 그 내용을 기반으로 작업하라: [파일 경로]"`
 

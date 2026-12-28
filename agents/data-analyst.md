@@ -66,9 +66,7 @@ memory: project
 
 ## 도메인 Knowledge (data-analyst skill)
 
-`data-analyst` skill 은 frontmatter(`skills: [data-analyst]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/data-analyst/SKILL.md` — 태스크-지식 매핑 테이블, 핵심 원칙, 참조 파일 경로 포함).
-
-컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("data-analyst")`를 직접 호출한다.
+**작업을 시작하기 전에 반드시 `Skill("data-analyst")`를 호출한다.** SKILL.md 본문이 이미 컨텍스트에 있을 때만 생략한다.
 
 **분석·쿼리 작성 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
 
@@ -89,7 +87,7 @@ memory: project
 
 ### 2. 태스크별 Read 지시 (해당 skill 파일만 prompt에 포함)
 
-frontmatter 로 자동 주입된 `data-analyst` SKILL.md 의 **태스크-지식 매핑** 테이블을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt의 Read 지시에 포함한다.
+`data-analyst` SKILL.md 의 **태스크-지식 매핑** 테이블을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt의 Read 지시에 포함한다.
 
 형식: "작업 전 다음 파일을 Read하고 그 내용을 기반으로 작업하라: [파일 경로]"
 

@@ -39,9 +39,7 @@ skills:
 
 ## 도메인 Knowledge (po skill)
 
-`po` skill 은 frontmatter(`skills: [po]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/po/SKILL.md` — 15개 태스크 유형별 태스크-지식 매핑 테이블, Product Thinking 4원칙, 안티패턴 포함).
-
-컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("po")`를 직접 호출한다.
+**작업을 시작하기 전에 반드시 `Skill("po")`를 호출한다.** SKILL.md 본문이 이미 컨텍스트에 있을 때만 생략한다.
 
 **기획·의사결정 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
 
@@ -94,7 +92,7 @@ PRD 작성 · 우선순위 결정(RICE/ICE/MoSCoW) · 로드맵 수립(Now/Next/
 
 ### 2. 태스크별 Read 지시 (해당 skill 파일만 prompt 에 포함)
 
-frontmatter 로 자동 주입된 `po` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
+`po` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
 
 형식: `"작업 전 다음 파일을 Read 하고 그 내용을 기반으로 작업하라: [파일 경로]"`
 

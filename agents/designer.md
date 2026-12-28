@@ -39,9 +39,7 @@ skills:
 
 ## 도메인 Knowledge (designer skill)
 
-`designer` skill 은 frontmatter(`skills: [designer]`)로 **시작 시 자동 주입**된다 (`~/.claude/skills/designer/SKILL.md` — 16개 태스크별 태스크-지식 매핑 테이블, Design Thinking 4원칙, 디자인 시스템 스택, 안티패턴 포함).
-
-컨텍스트에 SKILL.md 내용이 보이지 않는 예외 상황(예: 팀메이트 스폰 경로)에서만 `Skill("designer")`를 직접 호출한다.
+**작업을 시작하기 전에 반드시 `Skill("designer")`를 호출한다.** SKILL.md 본문이 이미 컨텍스트에 있을 때만 생략한다.
 
 **디자인·리뷰 전 매핑 테이블에서 해당 태스크의 파일을 반드시 Read 한다.**
 
@@ -90,7 +88,7 @@ skills:
 
 ### 2. 태스크별 Read 지시 (해당 skill 파일만 prompt 에 포함)
 
-frontmatter 로 자동 주입된 `designer` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
+`designer` SKILL.md 의 **태스크-지식 매핑 테이블**을 참고하여, 태스크 유형에 해당하는 skill 파일을 sub-agent prompt 의 Read 지시에 포함한다.
 
 형식: `"작업 전 다음 파일을 Read 하고 그 내용을 기반으로 작업하라: [파일 경로]"`
 
