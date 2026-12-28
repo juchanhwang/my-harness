@@ -113,12 +113,12 @@ export const authSessions = pgTable('auth_sessions', {
 ```
 
 ```typescript
-// services/session.service.ts
+// modules/auth/session.service.ts
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
-import { authSessions } from '../db/schema/index.js';
+import { authSessions } from '../../db/schema/index.js';
 // DbExecutor = Pick<DrizzleDB, 'select' | 'insert' | 'update' | 'delete'> — db와 tx를 모두 받는다
-import type { DbExecutor, DrizzleDB } from '../db/types.js';
+import type { DbExecutor, DrizzleDB } from '../../db/types.js';
 
 export const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -172,11 +172,11 @@ export class SessionService {
 ### Refresh Token via httpOnly Cookie
 
 ```typescript
-// routes/auth/handler.ts
+// modules/auth/handler.ts
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UnauthorizedError } from '../../errors/http.js';
 import type { RefreshClaims, Role } from '../../plugins/auth.js';
-import { REFRESH_TTL_SECONDS } from '../../services/session.service.js';
+import { REFRESH_TTL_SECONDS } from './session.service.js';
 
 const REFRESH_COOKIE = {
   httpOnly: true,     // JavaScript 접근 불가 (XSS로 읽을 수 없다)
@@ -301,7 +301,7 @@ declare module 'fastify' {
 ## Route에 인증 적용
 
 ```typescript
-// routes/users/index.ts
+// modules/users/index.ts
 export default async function userRoutes(fastify: FastifyInstance) {
   // 인증 필요
   fastify.get('/me', { preHandler: [fastify.authenticate] }, getProfile);
@@ -343,7 +343,7 @@ export default fp<{ redis?: Redis }>(async function rateLimitPlugin(fastify, { r
 로그인은 **IP**, **이메일+IP**, **이메일** 세 가지로 센다. 각각의 이유는 [../security.md](../security.md#사용-패턴)에 있다.
 
 ```typescript
-// routes/auth/index.ts
+// modules/auth/index.ts
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { normalizeIP } from '@fastify/rate-limit';
 import { RateLimitError } from '../../errors/http.js';

@@ -35,23 +35,23 @@ interface CreateOrderCommand {
 // Order·Repository·DomainError는 domain-driven-design.md의 예시와 같다
 class CreateOrderHandler {
   constructor(
-    private readonly userRepo: UserRepository,
-    private readonly productRepo: ProductRepository,
+    private readonly userService: UserService,
+    private readonly productService: ProductService,
     private readonly orderRepo: OrderRepository,
   ) {}
 
   async execute(command: CreateOrderCommand): Promise<string> {
     // 도메인 규칙 검증
-    const user = await this.userRepo.findById(command.userId);
-    if (!user) throw new NotFoundError('User', command.userId);
+    const user = await this.userService.getById(command.userId); // 없으면 NotFoundError
     if (!user.isActive) throw new DomainError('Inactive user');
 
     // Aggregate 생성
     const order = Order.create(command.userId);
-    for (const item of command.items) {
-      const product = await this.productRepo.findById(item.productId);
-      if (!product) throw new NotFoundError('Product', item.productId);
-      order.addItem(product.id, item.quantity, product.price);
+    const prices = await this.productService.getPrices(command.items.map((i) => i.productId));
+    for (const { productId, quantity } of command.items) {
+      const price = prices.get(productId);
+      if (price === undefined) throw new NotFoundError('Product', productId);
+      order.addItem(productId, quantity, price);
     }
 
     await this.orderRepo.save(order);

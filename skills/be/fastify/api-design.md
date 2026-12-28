@@ -14,15 +14,16 @@
 
 ## Route Plugin 패턴
 
-### 파일 기반 라우팅 구조
+### 기능별 라우트 파일 구조
 
 ```
 src/
-  routes/
+  modules/
     users/
       index.ts          // route 등록 (plugin)
       schema.ts         // JSON Schema 정의
       handler.ts        // request handler
+      user.service.ts   // 나머지 파일은 architecture.md 「디렉토리 구조」
     transactions/
       index.ts
       schema.ts
@@ -32,7 +33,7 @@ src/
 ### Route Plugin 예제
 
 ```typescript
-// routes/users/index.ts
+// modules/users/index.ts
 import type { FastifyInstance } from 'fastify';
 import { createUserSchema, getUserSchema, listUsersSchema } from './schema.js';
 import { createUser, getUser, listUsers } from './handler.js';
@@ -62,7 +63,7 @@ Fastify는 **JSON Schema**를 1급 시민으로 지원한다. `schema` 옵션에
 ### 기본 Schema 예제
 
 ```typescript
-// routes/users/schema.ts
+// modules/users/schema.ts
 export const createUserSchema = {
   body: {
     type: 'object',
@@ -168,7 +169,7 @@ export const listTransactionsSchema = {
 ## Handler 패턴
 
 ```typescript
-// routes/users/handler.ts
+// modules/users/handler.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { NotFoundError } from '../../errors/http.js';
 

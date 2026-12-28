@@ -226,7 +226,7 @@ constructor(@Inject(DATABASE_CONNECTION) private readonly db: NodePgDatabase) {}
 
 `Symbol`은 전역에서 unique가 보장되므로 충돌 위험이 없다. 여러 라이브러리가 같은 문자열 키를 쓰는 사고를 방지한다.
 
-> **Best Practice**: class token이 불가능한 경우(인터페이스 바인딩, 외부 커넥션 객체) → **Symbol 토큰을 별도 `*.tokens.ts` 파일**에 모아 import.
+> **Best Practice**: class token이 불가능한 경우(인터페이스 바인딩, 외부 커넥션 객체) → **Symbol 토큰을 별도 `*.tokens.ts` 파일**에 모아 import. 인터페이스를 만드는 조건은 [../architecture.md](../architecture.md#인터페이스는-언제-만드나)를 따른다. 구현이 하나뿐인 repository와 service는 class token으로 충분하다.
 
 ## Injection Scope
 

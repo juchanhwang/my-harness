@@ -120,6 +120,8 @@ const service = moduleRef.get<CatsService>(CatsService);
 
 ## Service 단위 테스트
 
+**업무 규칙은 이 방식으로 테스트하지 않는다.** 계산과 판단을 `*.rules.ts`의 순수 함수로 빼면 `Test.createTestingModule`도 mock도 필요 없다 ([../testing.md](../testing.md#업무-규칙-테스트-대역-없음)). 저장과 트랜잭션은 실제 DB를 쓰는 통합 테스트로 확인한다. 아래 방식은 DI로 연결된 service에서 오류 변환이나 외부 서비스 호출처럼 규칙도 쿼리도 아닌 동작을 볼 때 쓴다.
+
 ```typescript
 // src/modules/users/users.service.spec.ts
 import { Test, TestingModule } from '@nestjs/testing';

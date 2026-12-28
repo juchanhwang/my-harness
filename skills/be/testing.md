@@ -51,52 +51,42 @@ export default defineConfig({
 });
 ```
 
-### Service 테스트 (비즈니스 로직)
+### 업무 규칙 테스트 (대역 없음)
+
+계산과 판단을 순수 함수로 빼 두면([architecture.md](architecture.md#업무-규칙-예제)) mock 없이 경계값을 확인할 수 있다. 단위 테스트의 대부분이 이 모양이어야 한다.
 
 ```typescript
-// services/order.service.test.ts
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { OrderService } from './order.service.js';
-import { NotFoundError } from '../errors/http.js';
-import type { OrderRepository } from '../repositories/order.repository.js';
-import type { ProductRepository } from '../repositories/product.repository.js';
+// modules/orders/order.rules.test.ts
+import { describe, expect, it } from 'vitest';
+import { NotFoundError } from '../../errors/http.js';
+import { priceOrder } from './order.rules.js';
 
-describe('OrderService', () => {
-  const createWithItems = vi.fn<OrderRepository['createWithItems']>();
-  const findByIds = vi.fn<ProductRepository['findByIds']>();
-  // 이 테스트가 쓰는 메서드만 채운다. 나머지를 부르면 바로 실패한다
-  const orderService = new OrderService(
-    { createWithItems } as unknown as OrderRepository,
-    { findByIds } as unknown as ProductRepository,
-  );
+describe('priceOrder', () => {
+  const prices = new Map([[1, 10_000], [2, 3_000]]);
 
-  beforeEach(() => {
-    vi.resetAllMocks();
-    findByIds.mockResolvedValue([{ id: 1, name: 'Item A', price: 10000, stock: 5 }]);
+  it('should price the order from the product, not from the client', () => {
+    const { lines, totalAmount } = priceOrder(
+      [{ productId: 1, quantity: 2 }, { productId: 2, quantity: 1 }],
+      prices,
+    );
+
+    expect(lines[0]).toEqual({ productId: 1, quantity: 2, unitPrice: 10_000 });
+    expect(totalAmount).toBe(23_000);
   });
 
-  describe('create', () => {
-    it('should price the order from the product, not from the client', async () => {
-      await orderService.create(1, [{ productId: 1, quantity: 2 }]);
-
-      expect(createWithItems).toHaveBeenCalledWith(
-        1,
-        [{ productId: 1, quantity: 2, unitPrice: 10000 }],
-        20000,
-      );
-    });
-
-    it('should throw when the product does not exist', async () => {
-      await expect(
-        orderService.create(1, [{ productId: 999, quantity: 1 }]),
-      ).rejects.toThrow(NotFoundError);
-      expect(createWithItems).not.toHaveBeenCalled();
-    });
+  it('should throw when the product does not exist', () => {
+    expect(() => priceOrder([{ productId: 999, quantity: 1 }], prices)).toThrow(NotFoundError);
   });
 });
 ```
 
-재고 부족은 DB의 조건부 `UPDATE`가 판정하므로 mock으로는 확인할 수 없다. 동시 주문이 재고를 넘기지 않는지와 함께 실제 DB를 쓰는 통합 테스트로 확인한다.
+경계는 양쪽을 모두 확인한다. 기한이 있으면 「기한 직전·정각·직후」, 한도가 있으면 「한도까지·하나 초과」다. 시각은 인자로 넘기므로 시계를 가짜로 바꿀 필요가 없다.
+
+### Service 테스트
+
+규칙을 빼면 Service에는 읽기 → 판단 → 저장의 순서와 트랜잭션만 남는다. 이것은 **실제 DB를 쓰는 통합 테스트**로 확인한다. Repository를 mock으로 바꿔 어떤 인자로 불렸는지 검사하면, 동작이 같아도 내부 구조를 옮길 때마다 테스트가 깨진다. 재고 부족처럼 조건부 `UPDATE`가 판정하는 것과 동시 주문은 mock으로는 아예 확인할 수 없다.
+
+Service가 외부 서비스(결제, 메일)를 부르면 그 부분만 fake로 바꾼다 ([Test Doubles 전략](#4-test-doubles-전략)).
 
 ### 유틸리티 테스트
 
@@ -136,12 +126,12 @@ describe('withRetry', () => {
 
 ## 3. Integration Testing 전략
 
-Integration test는 **여러 계층(HTTP → Service → Repository → DB)을 함께 실행**하여 실제 동작을 검증한다. Unit test가 mock 기반으로 빠르게 실행되는 반면, integration test는 실제 DB, 실제 HTTP framework stack을 사용한다.
+Integration test는 **여러 계층(HTTP → Service → Repository → DB)을 함께 실행**하여 실제 동작을 검증한다. Unit test가 DB 없이 빠르게 실행되는 반면, integration test는 실제 DB, 실제 HTTP framework stack을 사용한다.
 
 ### 원칙
 
 * **실제 DB 사용** — In-memory DB가 아닌 프로덕션과 같은 종류의 DB (PostgreSQL)
-* **외부 서비스만 Mock** — 결제, 이메일, SMS 등 외부 API는 Mock/Fake로 대체
+* **외부 서비스만 대역** — 결제, 이메일, SMS 등 외부 API는 Fake(어려우면 Mock)로 대체
 * **테스트 격리** — 각 테스트는 독립적으로 실행 (beforeEach에서 DB clean)
 * **테스트 DB 확인** — DB를 비우기 전에 `TEST_DATABASE_URL`이 있고 DB 이름이 `_test`로 끝나는지 검사하고, 아니면 중단한다. `DATABASE_URL`로 대신하면 개발 DB가 비워진다
 * **End-to-end 커버** — request parsing부터 response serialization까지 전체 flow
@@ -168,9 +158,15 @@ Integration test는 **여러 계층(HTTP → Service → Repository → DB)을 �
 
 ### 원칙
 
-* **Unit test**: Mock/Stub으로 의존성 격리
-* **Integration test**: 실제 DB, 실제 HTTP framework 스택. 외부 API만 Mock
-* **외부 서비스는 항상 Mock** — 결제 API, 이메일, SMS 등
+위에서부터 고르고, 안 될 때만 아래로 내려간다.
+
+1. **대역 없이** — 업무 규칙은 값을 넣고 결과를 본다
+2. **실제 구현** — DB는 테스트용 PostgreSQL을 쓴다
+3. **Fake** — 결제·이메일·SMS 같은 외부 서비스. 보낸 내용이 남아 있어 결과로 확인할 수 있다
+4. **Mock/Stub** — 시간 초과나 특정 오류처럼 fake로 만들기 어려운 상황, 호출 횟수 자체가 요구사항일 때(재시도)
+
+* **한 테스트에 mock이 셋 이상이면** 테스트가 아니라 코드의 구조를 본다. 규칙이 I/O와 섞여 있다는 신호다
+* **외부 서비스는 항상 격리** — 테스트에서 실제 결제 API나 메일 서버를 부르지 않는다
 
 ```typescript
 // Fake 이메일 서비스 (integration test용)
@@ -219,9 +215,9 @@ jobs:
 
 ## 6. 핵심 원칙 요약
 
-1. **Service 로직은 unit test** — Mock으로 빠르게, 비즈니스 규칙 검증
-2. **API endpoint는 integration test** — 실제 HTTP framework + 실제 DB
-3. **외부 서비스는 항상 격리** — Mock/Fake로 대체
+1. **업무 규칙은 unit test** — 순수 함수로 빼서 대역 없이 경계값 검증
+2. **Service와 API endpoint는 integration test** — 실제 HTTP framework + 실제 DB
+3. **외부 서비스는 항상 격리** — Fake로 대체하고, 안 되면 Mock
 4. **CI에서 반드시 실행** — PR merge 전 모든 테스트 통과 필수
 5. **테스트 DB는 격리** — 이름이 `_test`로 끝나는 전용 DB만 쓰고, 테스트마다 클린업
 6. **커버리지는 목표가 아닌 최소 기준** — 80%는 넘기되 100% 강박 금지

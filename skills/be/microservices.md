@@ -1,5 +1,16 @@
 # Microservices
 
+## 목차
+
+1. [Monolith vs Microservices 결정 기준](#monolith-vs-microservices-결정-기준)
+2. [Service Decomposition 전략](#service-decomposition-전략)
+3. [API Gateway Pattern](#api-gateway-pattern)
+4. [Service Discovery](#service-discovery)
+5. [Inter-Service Communication](#inter-service-communication)
+6. [Data Ownership & Database per Service](#data-ownership--database-per-service)
+7. [Strangler Fig Pattern (점진적 마이그레이션)](#strangler-fig-pattern-점진적-마이그레이션)
+8. [실무 가이드라인](#실무-가이드라인)
+
 ## Monolith vs Microservices 결정 기준
 
 | 기준      | Monolith 유리 | Microservices 유리 |
@@ -18,22 +29,21 @@
 ```
 src/
 ├── modules/
-│   ├── order/          # 독립 모듈
+│   ├── order/              # 규칙이 많은 모듈만 안에서 계층을 나눈다
 │   │   ├── domain/
 │   │   ├── application/
-│   │   ├── infrastructure/
-│   │   └── index.ts    # 모듈 public API
-│   ├── payment/
-│   │   ├── domain/
-│   │   ├── application/
-│   │   ├── infrastructure/
-│   │   └── index.ts
+│   │   └── infrastructure/
+│   ├── payment/            # 나머지는 평평하게 둔다
+│   │   ├── payment.service.ts      # 다른 모듈에 여는 것은 이 서비스 하나
+│   │   └── payment.repository.ts   # 모듈 안에서만 쓴다
 │   └── notification/
 ├── shared/             # 공통 인프라
 └── main.ts
 ```
 
-모듈 간 통신은 public API(인터페이스)로만. DB 테이블도 모듈별 소유. 나중에 마이크로서비스로 분리 용이.
+- **모듈마다 서비스 하나만 다른 모듈에 연다.** NestJS는 `exports`에 넣은 provider, Fastify는 plugin이 `decorate`한 서비스가 공개 API다. 파일을 모아 다시 내보내는 `index.ts`(barrel)는 만들지 않는다. 한 파일만 필요해도 모듈 전체를 불러와 순환 의존이 생기기 쉽다.
+- **다른 모듈의 데이터를 바꿀 때는 그 모듈의 서비스를 부른다.** 조회는 자기 저장소에서 그 테이블을 직접 읽어도 된다 ([architecture.md](architecture.md#기능-사이의-호출)).
+- **별도 서비스로 떼어낼 모듈이 정해지면**, 그 모듈의 테이블을 읽던 쿼리도 서비스 호출로 먼저 바꾼다. 테이블 소유까지 나뉘어야 DB를 따로 둘 수 있다.
 
 ## Service Decomposition 전략
 

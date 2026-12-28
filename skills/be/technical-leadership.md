@@ -1,5 +1,15 @@
 # Technical Leadership
 
+## 목차
+
+1. [Architecture Decision Records (ADR)](#architecture-decision-records-adr)
+2. [RFC (Request for Comments) 프로세스](#rfc-request-for-comments-프로세스)
+3. [코드 리뷰 문화](#코드-리뷰-문화)
+4. [기술 부채 관리](#기술-부채-관리)
+5. [온콜 & 인시던트 대응](#온콜--인시던트-대응)
+6. [포스트모템 (Blameless Postmortem)](#포스트모템-blameless-postmortem)
+7. [멘토링 패턴](#멘토링-패턴)
+
 ## Architecture Decision Records (ADR)
 
 기술 결정의 맥락, 선택지, 근거를 문서화. 미래의 팀원이 "왜 이렇게 했는가?"를 이해할 수 있게.
@@ -99,9 +109,11 @@ BullMQ 선택. 큐 전용 Redis 인스턴스를 캐시와 분리해서 둔다.
 
 ### 리뷰 우선순위
 
+구조와 품질은 [code-quality.md](code-quality.md#9-리뷰리팩토링-점검표)의 점검표로 본다.
+
 ```
 P0 (반드시 수정): 버그, 보안 취약점, 데이터 손실 가능성
-P1 (강력 권장): 성능 문제, 에러 처리 누락
+P1 (강력 권장): 성능 문제, 에러 처리 누락, 다음 변경을 어렵게 하는 구조 (같은 규칙이 여러 곳, 규칙과 쿼리 섞임)
 P2 (제안): 가독성 개선, 네이밍, 패턴 개선
 P3 (nitpick): 코드 스타일, 사소한 개선 (nit: 접두사)
 ```

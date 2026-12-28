@@ -244,7 +244,7 @@ export default fp(async function sentryPlugin(fastify) {
 Kubernetes liveness/readiness probe용 health check route.
 
 ```typescript
-// routes/health/index.ts
+// modules/health/index.ts
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 

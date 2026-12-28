@@ -1,5 +1,14 @@
 # Cost Optimization
 
+## 목차
+
+1. [Database 비용 최적화](#database-비용-최적화)
+2. [Infrastructure 비용](#infrastructure-비용)
+3. [API 호출 최적화](#api-호출-최적화)
+4. [Serverless vs Always-On](#serverless-vs-always-on)
+5. [Monitoring-Driven Optimization](#monitoring-driven-optimization)
+6. [원칙](#원칙)
+
 ## Database 비용 최적화
 
 ### 쿼리 효율

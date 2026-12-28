@@ -361,7 +361,7 @@ ORDER BY seq_tup_read DESC;
 // Lazy import로 startup 시간 단축
 app.get('/api/reports/pdf', async (request, reply) => {
   // PDF 생성은 드물게 사용 → lazy import
-  const { generatePDF } = await import('./services/pdf-generator');
+  const { generatePDF } = await import('./modules/reports/pdf-generator.js');
   const pdf = await generatePDF(request.query);
   return reply.type('application/pdf').send(pdf);
 });

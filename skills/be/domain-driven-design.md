@@ -1,6 +1,6 @@
 # Domain-Driven Design
 
-> **기본 방법론**: 모든 BE 구현은 DDD를 기본으로 따른다. 단순 CRUD만으로 충분한 경우 명시적으로 opt-out할 수 있으나, 기본값은 DDD다. 새 기능 구현 시 Entity/Value Object/Aggregate 분리, Repository 추상화, Domain Event 발행을 기본 패턴으로 적용하라.
+> **읽는 때**: 처음부터 적용하는 기본값이 아니다. 모든 기능은 서비스 함수로 시작하고, [code-quality.md의 신호](code-quality.md#2-구조를-언제-올릴까)가 보인 기능에서만 필요한 패턴을 꺼내 쓴다. 신호가 없는 기능에 Aggregate·Repository 인터페이스·Domain Event를 만들면 매핑 코드만 늘고 고칠 곳이 많아진다.
 
 ## 목차
 
@@ -265,7 +265,7 @@ class OrderPricingService {
 class SubmitOrderUseCase {
   constructor(
     private readonly orderRepo: OrderRepository,
-    private readonly userRepo: UserRepository,
+    private readonly userService: UserService, // 다른 기능은 저장소가 아니라 서비스로 부른다
     private readonly pricingService: OrderPricingService,
   ) {}
 
@@ -275,8 +275,7 @@ class SubmitOrderUseCase {
     const order = await this.orderRepo.findOwned(orderId, userId);
     if (!order) throw new NotFoundError('Order', orderId);
 
-    const user = await this.userRepo.findById(userId);
-    if (!user) throw new NotFoundError('User', userId);
+    const user = await this.userService.getById(userId); // 없으면 NotFoundError
 
     const total = this.pricingService.calculateTotal(order, user.tier);
 
@@ -457,6 +456,8 @@ class DrizzleOrderRepository implements OrderRepository {
 
 비즈니스 로직을 인프라에서 분리. 외부 의존성은 Port(인터페이스)로 정의, Adapter로 구현.
 
+**쓰는 조건**: 같은 규칙을 부르는 입구가 여럿이거나(HTTP + 큐 + CLI), 바깥쪽 구현을 실제로 바꿔 끼운다(외부 결제사 교체, 테스트용 fake). 둘 다 아니면 기능 폴더 안의 서비스와 저장소로 충분하다.
+
 ```
         ┌──────────────────────────────────────┐
         │            Application               │
@@ -471,40 +472,47 @@ class DrizzleOrderRepository implements OrderRepository {
          (Driving)       (Driven)
 ```
 
+계층 폴더는 **그 기능 폴더 안에만** 만든다. `src/` 바로 아래에 `domain/`·`application/`·`infrastructure/`를 두면 기능 하나를 고칠 때 세 폴더를 오가야 한다.
+
 ```
-src/
-├── domain/              # 순수 비즈니스 로직 (의존성 없음)
-│   ├── entities/
-│   ├── value-objects/
-│   ├── events/
-│   └── services/        # Domain Services
-├── application/         # Use cases, Ports 정의
-│   ├── ports/           # 인터페이스 (Repository, Gateway 등)
-│   ├── use-cases/       # Application Services
-│   └── dto/
-├── infrastructure/      # Adapters 구현
-│   ├── persistence/     # DB 구현체 (Drizzle)
-│   ├── messaging/       # Outbox relay, 메시지 큐 (BullMQ)
-│   ├── external/        # 외부 API (Stripe, SendGrid)
-│   └── http/            # HTTP 라우트 (Fastify 또는 NestJS)
-└── config/              # 의존성 주입, 설정
+src/modules/
+├── orders/                  # 규칙이 많고 입구가 여럿인 기능
+│   ├── domain/              # 순수 비즈니스 로직 (의존성 없음)
+│   │   ├── entities/
+│   │   ├── value-objects/
+│   │   ├── events/
+│   │   └── services/        # Domain Services
+│   ├── application/         # Use cases, Ports 정의
+│   │   ├── ports/           # 인터페이스 (Repository, Gateway 등)
+│   │   ├── use-cases/       # Application Services
+│   │   └── dto/
+│   └── infrastructure/      # Adapters 구현
+│       ├── persistence/     # DB 구현체 (Drizzle)
+│       ├── messaging/       # Outbox relay, 메시지 큐 (BullMQ)
+│       ├── external/        # 외부 API (Stripe, SendGrid)
+│       └── http/            # HTTP 라우트 (Fastify 또는 NestJS)
+└── users/                   # 나머지 기능은 평평하게 둔다
 ```
 
 ## 실무 적용 가이드
 
-### DDD 적용 수준 판단 (기본값: 적용)
+### 어떤 신호에 어떤 패턴을 쓰나
 
-DDD는 **기본 방법론**이다. 아래 표에서 명시적으로 opt-out하는 경우만 예외다.
+프로젝트 종류나 규모로 미리 정하지 않는다. 고치려는 기능의 코드에 보이는 신호로 정하고, 그 기능에만 적용한다.
 
-| 프로젝트 특성            | DDD 적용          | 비고                                           |
-| ------------------ | --------------- | -------------------------------------------- |
-| 복잡한 비즈니스 규칙        | ✅ 전면 적용 (기본)    | Entity/VO/Aggregate/Repository/Domain Event 전부 |
-| CRUD 위주 (블로그, 관리자) | ⚠️ 경량 적용        | Entity/Repository는 유지, Aggregate/Event는 생략 가능  |
-| 스타트업 MVP           | ✅ 핵심 도메인 전면 적용  | 부차 도메인은 경량 적용 허용                              |
-| 레거시 마이그레이션         | ✅ ACL로 격리 후 점진 도입 | 새 기능부터 DDD 적용                                 |
-| 단순 유틸/설정 API       | ❌ 명시적 opt-out   | 비즈니스 로직이 없는 경우만 해당                            |
+| 코드에 보이는 신호 | 쓸 패턴 |
+| --- | --- |
+| 확인 후 저장·조회만 한다 | 없음. 서비스 함수 그대로 |
+| 계산하거나 조건으로 판단한다 | 순수 함수 (`<기능>.rules.ts`). 이 문서의 패턴은 아직 필요 없다 |
+| 같은 규칙이 두 곳에 있거나, 서비스마다 상태를 꺼내 판단하고 다시 써 넣는다 | 상태를 받아 다음 상태를 돌려주는 함수로 모은다. 상태 변경의 종류가 많으면 [Entity](#entity)의 메서드로 둔다 |
+| 금액·기간처럼 단위와 검증이 따라다니는 값을 여러 함수가 따로 검사한다 | [Value Object](#value-object) |
+| 여러 데이터가 **항상 함께** 맞아야 하는데, 일부만 고치는 코드가 있다 | [Aggregate](#aggregate) + version 필드 |
+| 한 변경이 다른 Aggregate의 규칙을 실행시켜야 한다 | [Domain Event](#domain-events) + outbox |
+| 외부·레거시의 용어와 데이터 모양이 우리 코드로 번진다 | [ACL](#anti-corruption-layer-acl) |
 
 ### 실무 원칙
+
+Aggregate를 쓰기로 한 기능에서 지킨다. 서비스 함수로 충분한 기능에는 적용하지 않는다.
 
 1. **도메인 모델에 인프라 의존성 없음**: Entity/VO는 순수 TypeScript
 2. **Aggregate는 작게**: 한 트랜잭션 = 한 Aggregate만 수정

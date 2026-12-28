@@ -25,7 +25,7 @@ Fastify의 `inject()`는 실제 TCP listen 없이 전체 스택(hooks, plugins, 
 ### 기본 사용법
 
 ```typescript
-// src/routes/users/users.integration.test.ts
+// src/modules/users/users.integration.test.ts
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildTestApp, resetDb } from '../../../test/app.js';

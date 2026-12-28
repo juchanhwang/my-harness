@@ -81,10 +81,10 @@ import lifecyclePlugin from './plugins/lifecycle.js';
 import rateLimitPlugin from './plugins/rate-limit.js';
 import redisPlugin from './plugins/redis.js';
 import servicePlugin from './plugins/services.js';
-import authRoutes from './routes/auth/index.js';
-import healthRoutes from './routes/health/index.js';
-import orderRoutes from './routes/orders/index.js';
-import userRoutes from './routes/users/index.js';
+import authRoutes from './modules/auth/index.js';
+import healthRoutes from './modules/health/index.js';
+import orderRoutes from './modules/orders/index.js';
+import userRoutes from './modules/users/index.js';
 
 // 설정은 인자로 받는다. plugin이 환경 변수를 직접 읽으면 테스트가 개발 DB에 붙을 수 있다
 export interface BuildAppOptions {
@@ -144,18 +144,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 Fastify는 별도 DI 프레임워크 없이 **decorator**로 의존성을 주입한다.
 
 ```typescript
-// plugins/services.ts
+// plugins/services.ts — 기능들의 의존성을 조립하는 곳은 여기 하나다
 import fp from 'fastify-plugin';
+import { SessionService } from '../modules/auth/session.service.js';
+import { OrderRepository } from '../modules/orders/order.repository.js';
+import { OrderService } from '../modules/orders/order.service.js';
+import { ProductRepository } from '../modules/products/product.repository.js';
+import { ProductService } from '../modules/products/product.service.js';
+import { UserService } from '../modules/users/user.service.js';
 
 export default fp(async function servicePlugin(fastify) {
-  // Repository 계층
-  const orderRepo = new OrderRepository(fastify.db);
-  const productRepo = new ProductRepository(fastify.db);
-
-  // Service 계층 (repository 주입)
-  const sessionService = new SessionService(fastify.db);
-  const userService = new UserService(fastify.db, sessionService);
-  const orderService = new OrderService(orderRepo, productRepo);
+  const { db } = fastify;
+  const sessionService = new SessionService(db);
+  const userService = new UserService(db, sessionService);
+  const productService = new ProductService(new ProductRepository(db));
+  // 다른 기능에는 저장소가 아니라 서비스를 넘긴다
+  const orderService = new OrderService(db, new OrderRepository(db), productService);
 
   // Fastify 인스턴스에 등록
   fastify.decorate('sessionService', sessionService);
@@ -189,7 +193,7 @@ export async function getOrder(request: FastifyRequest<{ Params: { id: number } 
 ### Route Handler에서의 계층 분리 예제
 
 ```typescript
-// routes/orders/handler.ts — HTTP 관심사만
+// modules/orders/handler.ts — HTTP 관심사만
 export async function createOrder(
   request: FastifyRequest<{ Body: { items: OrderItemInput[] } }>,
   reply: FastifyReply,
@@ -221,21 +225,30 @@ apps/server/
 │   │   ├── rate-limit.ts
 │   │   ├── error-handler.ts
 │   │   └── services.ts
-│   ├── routes/           # Route plugins (도메인별)
-│   │   ├── auth/
-│   │   ├── users/
-│   │   │   ├── index.ts   # route registration
-│   │   │   ├── schema.ts  # JSON Schema
-│   │   │   └── handler.ts # request handlers
+│   ├── modules/          # 기능별 폴더
 │   │   ├── orders/
-│   │   └── health/
-│   ├── services/         # Business logic (framework-agnostic)
-│   ├── repositories/     # Data access (framework-agnostic)
+│   │   │   ├── index.ts             # route plugin (route registration)
+│   │   │   ├── schema.ts            # JSON Schema
+│   │   │   ├── handler.ts           # request handlers
+│   │   │   ├── order.service.ts     # 일의 순서와 트랜잭션 (framework-agnostic)
+│   │   │   ├── order.rules.ts       # 업무 규칙. 계산·판단이 있을 때만
+│   │   │   ├── order.rules.test.ts
+│   │   │   └── order.repository.ts  # Data access (framework-agnostic)
+│   │   ├── products/
+│   │   ├── users/
+│   │   ├── auth/
+│   │   └── health/                  # index.ts 하나
+│   ├── db/               # schema/, types.ts
 │   └── errors/           # Custom error classes
 └── package.json
 ```
 
-핵심: **Fastify에 종속된 코드는 `plugins/`와 `routes/`에만 둔다**. `services/`, `repositories/`, `errors/`는 Fastify import 없이 작성하여 framework 교체가 쉽도록 한다.
+핵심: **Fastify에 종속된 코드는 `plugins/`와 각 기능의 `index.ts`·`schema.ts`·`handler.ts`에만 둔다**. `*.service.ts`, `*.rules.ts`, `*.repository.ts`, `errors/`는 Fastify import 없이 작성한다.
+
+* **라우트가 몇 개뿐이면** `handler.ts`를 만들지 않고 `index.ts`에 써도 된다. 핸들러가 길어져 등록 목록이 한눈에 안 보일 때 나눈다
+* **`index.ts`는 route plugin이지 barrel이 아니다.** 서비스나 타입을 다시 내보내지 않고, 다른 기능은 `order.service.js`를 직접 import한다
+* **여러 기능에 걸친 화면용 조회**(대시보드, 관리자 통계)는 그 화면 이름의 기능 폴더를 만들고 거기서 직접 조회한다
+* **`@fastify/autoload`로 `modules/`를 읽으면** `index.ts`가 있는 폴더는 그 파일만 plugin으로 읽지만, 하위 폴더까지 내려가 거기 있는 파일도 모두 plugin으로 읽는다. 기능 안에 하위 폴더를 만들었으면 `maxDepth: 1`을 준다
 
 ## Related
 

@@ -1,5 +1,15 @@
 # PostgreSQL 성능 최적화
 
+## 목차
+
+1. [인덱싱 전략](#1-인덱싱-전략)
+2. [Query Optimization (EXPLAIN ANALYZE)](#2-query-optimization-explain-analyze)
+3. [Performance Tuning](#3-performance-tuning)
+4. [Full-text Search](#4-full-text-search)
+5. [JSON/JSONB 활용](#5-jsonjsonb-활용)
+6. [버전별로 달라지는 점 (17·18·19)](#6-버전별로-달라지는-점-171819)
+7. [핵심 원칙 요약](#7-핵심-원칙-요약)
+
 ## 1. 인덱싱 전략
 
 ### B-tree (기본 인덱스)

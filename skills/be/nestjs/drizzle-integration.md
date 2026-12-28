@@ -24,7 +24,7 @@
 
 ## 통합 전략 개요
 
-> **Known Limitation**: NestJS 공식 문서에는 Drizzle 전용 통합 페이지가 없다 (공식 문서는 TypeORM/Mongoose/Sequelize/Prisma만 다룸). 따라서 이 파일의 패턴은 NestJS 공식 [Custom Providers](https://docs.nestjs.com/fundamentals/custom-providers) 문서를 기반으로 구성한 **커뮤니티 권장 패턴**이다. Drizzle 공식 문서 또한 `drizzle()` factory 함수를 직접 사용하도록 안내하며, DI framework 통합은 각자에게 맡긴다.
+> **공식 패키지**: NestJS 공식 문서에 [Drizzle 페이지](https://docs.nestjs.com/data/drizzle)와 `@nestjs/drizzle` 패키지가 있다. 이 패키지는 아래 「Drizzle Module 구현」의 연결 등록과 종료를 대신하고, Repository와 트랜잭션을 다루는 방식은 이 문서와 같다. 나온 지 얼마 안 된 패키지라 API가 바뀔 수 있으므로 이 문서는 [Custom Providers](https://docs.nestjs.com/fundamentals/custom-providers)로 직접 등록하는 예시를 둔다. 프로젝트가 이미 공식 패키지를 쓰면 그 방식을 따르고, 새로 도입할 때는 공식 페이지에서 현재 API와 지원 버전을 확인한다.
 
 NestJS에서 Drizzle을 통합하는 두 가지 접근:
 
@@ -215,32 +215,60 @@ export class UsersModule {}
 
 ## Transaction 기본 사용
 
-Drizzle의 `transaction()` 메서드는 callback을 받고, 내부에서 같은 인터페이스의 `tx` 객체를 제공한다 ([../drizzle-orm.md](../drizzle-orm.md) 참조).
+Drizzle의 `transaction()` 메서드는 callback을 받고, 내부에서 같은 인터페이스의 `tx` 객체를 제공한다 ([../drizzle-orm.md](../drizzle-orm.md) 참조). 트랜잭션은 여는 service가 `tx`를 마지막 인자로 넘긴다.
 
 ```typescript
-// 단순한 경우 — service 메서드 안에서 직접 트랜잭션
+// src/core/database/database.types.ts에 추가
+export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+export type DbExecutor = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>;
+```
+
+```typescript
+// src/modules/orders/orders.service.ts
 @Injectable()
 export class OrdersService {
-  constructor(@Inject(DATABASE_CONNECTION) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE_CONNECTION) private readonly db: Database,
+    private readonly ordersRepo: OrdersRepository,
+    private readonly usersService: UsersService, // UsersModule이 export한 service
+  ) {}
 
   // userId는 guard가 채운 user.id, amount는 서버가 상품 가격으로 계산한 값
   async createOrder(userId: string, amount: number): Promise<Order> {
     return this.db.transaction(async (tx) => {
-      const [order] = await tx
-        .insert(orders)
-        .values({ userId, amount, status: 'draft' })
-        .returning();
-
-      await tx
-        .update(users)
-        .set({ totalSpent: sql`${users.totalSpent} + ${amount}` })
-        .where(eq(users.id, userId));
-
-      return order!;
+      const order = await this.ordersRepo.create({ userId, amount, status: 'draft' }, tx);
+      await this.usersService.addSpent(userId, amount, tx); // 회원 데이터는 회원 기능만 바꾼다
+      return order;
     });
   }
 }
 ```
+
+```typescript
+// src/modules/users/users.service.ts
+async addSpent(userId: string, amount: number, tx: Tx): Promise<void> {
+  const updated = await this.usersRepo.incrementSpent(userId, amount, tx);
+  if (!updated) throw new NotFoundError('User', userId); // 주문까지 함께 취소된다
+}
+
+// src/modules/users/users.repository.ts
+async incrementSpent(id: string, amount: number, executor: DbExecutor = this.db): Promise<boolean> {
+  const updated = await executor
+    .update(users)
+    .set({ totalSpent: sql`${users.totalSpent} + ${amount}` })
+    .where(eq(users.id, id))
+    .returning({ id: users.id });
+  return updated.length > 0;
+}
+
+// src/modules/orders/orders.repository.ts
+async create(data: NewOrder, executor: DbExecutor = this.db): Promise<Order> {
+  const [created] = await executor.insert(orders).values(data).returning();
+  return created!;
+}
+```
+
+트랜잭션 밖에서 부르면 안 되는 메서드는 `Tx`를, 단독으로 불러도 되는 메서드는 기본값이 있는 `DbExecutor`를 받는다. **`tx`를 빠뜨린 호출은 오류 없이 별도 연결로 commit된다.** `Tx`를 필수로 받으면 빠뜨렸을 때 컴파일이 실패한다.
 
 ### Isolation Level 명시
 
@@ -288,9 +316,9 @@ await withSerializableRetry(() =>
 
 ## Transaction Propagation via CLS
 
-**문제**: service A가 transaction을 시작하고, 내부에서 service B의 메서드를 호출하면, service B는 **자신의 `this.db`를 쓰므로 같은 트랜잭션에 참여하지 않는다**. 매 호출마다 `tx`를 명시적으로 인자로 넘기는 건 지저분하다.
+**문제**: service A가 transaction을 시작하고, 내부에서 service B의 메서드를 호출하면, service B는 **자신의 `this.db`를 쓰므로 같은 트랜잭션에 참여하지 않는다**. 위처럼 `tx`를 인자로 넘기면 해결되지만, 한 트랜잭션에 여러 service와 repository가 깊게 이어지면 모든 메서드에 `tx`가 붙는다.
 
-**해결**: `nestjs-cls` + `@nestjs-cls/transactional` 플러그인으로 AsyncLocalStorage 기반 전파.
+**그럴 때의 해결**: `nestjs-cls` + `@nestjs-cls/transactional` 플러그인으로 AsyncLocalStorage 기반 전파.
 
 ### 설치
 
@@ -366,14 +394,14 @@ import { Transactional } from '@nestjs-cls/transactional';
 export class OrdersService {
   constructor(
     private readonly ordersRepo: OrdersRepository,
-    private readonly usersRepo: UsersRepository,
-    private readonly outboxRepo: OutboxRepository, // 셋 다 TransactionHost를 쓴다
+    private readonly usersService: UsersService,
+    private readonly outboxRepo: OutboxRepository, // 안에서 쓰는 repository가 모두 TransactionHost를 쓴다
   ) {}
 
   @Transactional()
   async createOrder(userId: string, amount: number): Promise<Order> {
     const order = await this.ordersRepo.create({ userId, amount, status: 'draft' });
-    await this.usersRepo.incrementSpent(userId, amount);
+    await this.usersService.addSpent(userId, amount); // tx 인자가 없어진다
     // 알림은 여기서 보내지 않고 outboxEvents에 insert만 한다. 발행은 commit 뒤 relay가 한다
     await this.outboxRepo.add({
       aggregateType: 'Order',
@@ -391,27 +419,15 @@ export class OrdersService {
 - outbox 테이블과 relay는 [../message-queues.md](../message-queues.md#outbox-pattern-transactional-outbox)에 있다.
 - isolation level은 `@Transactional<DatabaseTxAdapter>({ isolationLevel: 'serializable' })`로 지정한다. 재시도는 이 메서드를 **호출하는 쪽**에서 `withSerializableRetry`로 감싼다.
 
-> 대안: 트랜잭션을 명시적으로 매개변수로 전달하는 "explicit transaction" 패턴도 충분히 실용적이다. 트랜잭션 범위가 크지 않으면 명시성이 오히려 읽기 쉽다.
+### 두 방식 중 고르기
 
-### 대안: 명시적 transaction 전달
+| | 명시적 `tx` 전달 (기본) | CLS 전파 |
+|---|---|---|
+| 트랜잭션 참여 여부 | 호출하는 코드에 보인다 | 보이지 않는다. repository 구현을 봐야 안다 |
+| 빠뜨렸을 때 | 필수 `Tx` 인자면 컴파일 오류 | 조용히 별도 연결로 commit |
+| 맞는 경우 | 한 트랜잭션에 service 두세 개 | 여러 단계로 깊게 이어지고 모든 repository를 함께 바꿀 수 있다 |
 
-```typescript
-// Repository가 tx를 선택적으로 받음
-async create(data: NewOrder, tx?: Database): Promise<Order> {
-  const executor = tx ?? this.db;
-  const [created] = await executor.insert(orders).values(data).returning();
-  return created!;
-}
-
-// Service
-async createOrder(userId: string, amount: number): Promise<Order> {
-  return this.db.transaction(async (tx) => {
-    const order = await this.ordersRepo.create({ userId, amount, status: 'draft' }, tx);
-    await this.usersRepo.incrementSpent(userId, amount, tx);
-    return order;
-  });
-}
-```
+한 프로젝트에서 두 방식을 섞지 않는다.
 
 ## Connection Pool 설정
 

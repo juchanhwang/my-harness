@@ -62,13 +62,15 @@ NestJS 공식 문서는 "feature module" 개념만 명시하지만, 실무에서
 ```typescript
 // src/modules/orders/orders.module.ts
 @Module({
-  imports: [UsersModule], // 다른 feature module 참조
+  imports: [UsersModule], // 주문이 UsersService를 불러 회원 데이터를 바꿀 때만 필요하다
   controllers: [OrdersController],
   providers: [OrdersService, OrdersRepository],
   exports: [OrdersService],
 })
 export class OrdersModule {}
 ```
+
+다른 기능의 데이터를 **조회만** 한다면 그 모듈을 import하지 않는다. Drizzle 테이블을 내 repository에서 직접 조회한다. feature module끼리 서로 import하기 시작하면 순환 의존이 생긴다. 변경할 때와 그 기능의 규칙이 필요할 때만 service를 거친다 ([기능 사이의 호출](../architecture.md#기능-사이의-호출)).
 
 ### 2. Shared Module — 여러 feature에서 재사용되는 순수 유틸
 
@@ -105,7 +107,7 @@ export class CoreModule {}
 
 > `nestjs-pino`의 `LoggerModule.forRoot()`를 옵션 없이 쓰지 않는다. 기본 설정은 요청마다 `authorization`과 `cookie` 헤더 원문을 로그에 남긴다. redact를 포함한 `logger.module.ts`는 [./observability.md](./observability.md#민감정보-redact)에 있다.
 
-> 공식 문서 인용: *"Global modules should be registered **only once**, generally by the root or core module."*
+> 공식 문서 인용: *"Register global modules **only once**, typically in the root or core module."*
 
 ## Dynamic Module 패턴
 
@@ -278,7 +280,7 @@ import { Global, Module } from '@nestjs/common';
 export class LoggerModule {}
 ```
 
-> **주의** (공식 문서 인용): *"Making everything global is not recommended as a design practice."* 전역 모듈을 남용하면 의존성이 숨어져 리팩터링이 어렵고, 순환 의존성을 디버깅할 때 원인 추적이 힘들다.
+> **주의** (공식 문서 인용): *"Making everything global is not a recommended design practice."* 전역 모듈을 남용하면 의존성이 숨어져 리팩터링이 어렵고, 순환 의존성을 디버깅할 때 원인 추적이 힘들다.
 >
 > **Core infra (Logger, Config, DB connection, Redis)**만 `@Global()`로 두고, 도메인 서비스는 명시적 `imports`로 관리하는 것이 원칙이다.
 
@@ -346,6 +348,8 @@ src/
 │   │   ├── users.repository.ts
 │   │   └── dto/
 │   └── orders/
+│       ├── orders.rules.ts          # 업무 규칙 (순수 함수). 계산·판단이 있을 때만
+│       ├── orders.rules.spec.ts
 │       └── ...
 └── shared/                          # 앱 전역 타입/유틸 (decorator 불필요)
     └── types/
@@ -354,7 +358,7 @@ src/
 **구조 원칙**:
 
 - **`core/`**: 앱에 하나만 존재하는 infra. 대부분 `@Global()`.
-- **`common/`**: 전역 filter/pipe/guard/interceptor 등 횡단 관심사. NestJS 공식 문서에서 권장하는 위치.
+- **`common/`**: 전역 filter/pipe/guard/interceptor 등 횡단 관심사. 이 이름은 공식 규칙이 아니라 이 문서의 관례다.
 - **`modules/`**: 도메인별 feature module. 서로 명시적 `imports`로 참조.
 - **`shared/`**: Pure TypeScript 타입, 상수. NestJS DI와 무관한 정적 코드만.
 
