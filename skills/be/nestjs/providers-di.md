@@ -1,6 +1,6 @@
 # NestJS Providers & Dependency Injection
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic DI 원칙(constructor injection, SOLID, inversion of control)은 [../architecture.md](../architecture.md#3-dependency-injection-원칙)을 참조하라.
 
 ## 목차
@@ -377,7 +377,7 @@ export class HttpService<T> {
 
 `HTTP_OPTIONS` 토큰이 등록되지 않으면 `httpOptions`는 `undefined`로 주입된다. 디폴트 값을 사용하는 configuration provider에 유용하다.
 
-> **상속**: 12부터는 하위 클래스가 생성자를 다시 선언하면 부모 생성자의 `@Optional()`을 물려받지 않는다. 하위 클래스의 파라미터에도 `@Optional()`을 붙인다. 붙이지 않으면 11에서는 `undefined`가 들어오던 자리에서 `UnknownDependenciesException`이 난다.
+> **상속**: 하위 클래스가 생성자를 다시 선언하면 부모 생성자의 `@Optional()`을 물려받지 않는다. 하위 클래스의 파라미터에도 `@Optional()`을 붙인다. 붙이지 않으면 `UnknownDependenciesException`이 난다. NestJS 11은 물려받으므로 `undefined`가 들어온다.
 
 ## Circular Dependency 처리
 
@@ -560,7 +560,7 @@ constructor(@Inject('DATABASE') private db: Database) {}
 
 이들은 반드시 singleton이어야 하므로 request-scoped provider를 주입하지 않는다 (공식 문서 경고).
 
-WebSocket gateway도 11까지는 같은 제한이 있다. 12부터는 request-scoped provider를 쓸 수 있지만, 인스턴스가 메시지마다가 아니라 **소켓 연결마다** 하나 만들어져 연결이 끝날 때까지 산다. 메시지별 상태를 필드에 저장하지 않는다.
+WebSocket gateway는 NestJS 11에서는 같은 제한이 있다. 그 뒤로는 request-scoped provider를 쓸 수 있지만, 인스턴스가 메시지마다가 아니라 **소켓 연결마다** 하나 만들어져 연결이 끝날 때까지 산다. 메시지별 상태를 필드에 저장하지 않는다.
 
 ## Related
 

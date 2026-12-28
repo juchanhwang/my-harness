@@ -233,7 +233,7 @@ ALTER TABLE users DROP COLUMN phone;
 
 공통 규칙:
 
-* **Node.js 24+** (신규는 26 LTS). 태그는 패치 버전까지 적고, 재현 가능한 빌드가 필요하면 `@sha256:<digest>`까지 고정한다. 아래 버전은 예시이므로 최신 패치로 바꾼다.
+* 새 프로젝트는 **Node.js 최신 LTS**, 기존 프로젝트는 쓰던 메이저의 최신 패치를 쓴다. 아래 `<LTS 버전>`은 작업할 때 [릴리스 목록](https://nodejs.org/dist/index.json)에서 확인한 버전으로 바꾼다. 태그는 패치 버전까지 적고, 재현 가능한 빌드가 필요하면 `@sha256:<digest>`까지 고정한다.
 * 기본은 Debian slim이다. Alpine은 musl 빌드라 Node.js의 공식 지원 등급이 [Experimental](https://github.com/nodejs/docker-node#musl-builds-for-alpine)이고, glibc용 네이티브 모듈이 동작하지 않을 수 있다.
 * lockfile에 맞는 패키지 매니저를 쓴다. `package-lock.json`이 없으면 `npm ci`는 실패한다.
 * 컨테이너의 HEALTHCHECK는 `/health/live`(프로세스만)를 본다. unhealthy 컨테이너를 교체하는 플랫폼(ECS, Swarm 등)에서 DB 장애 때문에 멀쩡한 앱까지 재시작되면 안 되기 때문이다.
@@ -242,7 +242,7 @@ ALTER TABLE users DROP COLUMN phone;
 
 ```dockerfile
 # Stage 1: Build
-FROM node:24.24.0-trixie-slim AS builder
+FROM node:<LTS 버전>-trixie-slim AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -255,7 +255,7 @@ RUN npm run build
 RUN npm prune --omit=dev --ignore-scripts
 
 # Stage 2: Production
-FROM node:24.24.0-trixie-slim AS runner
+FROM node:<LTS 버전>-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -281,12 +281,11 @@ CMD ["node", "dist/server.js"]
 
 ### pnpm
 
-Node.js 26 배포본에는 corepack이 들어 있지 않다. `corepack enable`에 기대지 않고 pnpm을 버전 고정으로 설치한다.
+최근 Node.js 배포본에는 corepack이 들어 있지 않다. `corepack enable`에 기대지 않고 pnpm을 버전 고정으로 설치한다.
 
 ```dockerfile
-FROM node:26.15.1-trixie-slim AS base
-# package.json의 packageManager와 같은 버전
-RUN npm install --global pnpm@12.30.1
+FROM node:<LTS 버전>-trixie-slim AS base
+RUN npm install --global pnpm@<package.json의 packageManager에 적힌 버전>
 WORKDIR /app
 
 # Stage 1: Build
@@ -303,7 +302,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 
 # Stage 3: Production — pnpm이 없는 이미지에서 시작한다
-FROM node:26.15.1-trixie-slim AS runner
+FROM node:<LTS 버전>-trixie-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

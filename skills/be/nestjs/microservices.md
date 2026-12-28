@@ -1,6 +1,6 @@
 # NestJS Microservices
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 마이크로서비스 원칙(decomposition 전략, inter-service communication, service discovery)은 [../microservices.md](../microservices.md)에 정식 정의가 있다.
 
 ## 목차
@@ -43,7 +43,7 @@ TCP 외의 transport는 드라이버를 따로 설치한다. 없으면 시작할
 | Transport | 패키지 |
 |---|---|
 | Redis | `ioredis` |
-| NATS | `@nats-io/transport-node` (11은 `nats`) |
+| NATS | `@nats-io/transport-node` (NestJS 11은 `nats`) |
 | RabbitMQ | `amqplib amqp-connection-manager` |
 | Kafka | `kafkajs` |
 | MQTT | `mqtt` |
@@ -278,7 +278,7 @@ getDate(@Payload() data: unknown, @Ctx() context: NatsContext): string {
 
 각 transport마다 별도 context 타입이 있다 (`NatsContext`, `KafkaContext`, `RmqContext` 등).
 
-> `@EventPattern` handler가 `@Ctx()`를 받으면 `@EventPattern<string>('order.created')`처럼 타입 인자를 적는다. Nest 12에서는 빼면 strict 모드에서 `TS1241` 컴파일 오류가 난다.
+> `@EventPattern` handler가 `@Ctx()`를 받으면 `@EventPattern<string>('order.created')`처럼 타입 인자를 적는다. 빼면 strict 모드에서 `TS1241` 컴파일 오류가 난다.
 
 ## `ClientProxy` (Producer)
 
@@ -553,7 +553,7 @@ options: {
   queue: 'orders',
   noAck: false,
   prefetchCount: 10,
-  nackOnInternalError: true, // 12.6.1부터. 처리 실패를 dead letter exchange로 보낸다
+  nackOnInternalError: true, // 처리 실패를 dead letter exchange로 보낸다
   gracefulShutdown: true, // 종료할 때 처리 중인 메시지를 기다린다
   queueOptions: { durable: true, arguments: { 'x-dead-letter-exchange': 'orders.dlx' } },
 }
@@ -570,7 +570,7 @@ async handleOrderCreated(@Payload() data: OrderCreatedEvent, @Ctx() context: Rmq
 }
 ```
 
-11에는 `nackOnInternalError`가 없으므로 `catch`에서 `channel.nack(message, false, false)`를 직접 부른다. DLQ와 재시도 설계는 [../message-queues.md](../message-queues.md)에서 다룬다.
+NestJS 11에는 `nackOnInternalError`가 없으므로 `catch`에서 `channel.nack(message, false, false)`를 직접 부른다. DLQ와 재시도 설계는 [../message-queues.md](../message-queues.md)에서 다룬다.
 
 ### 6. Kafka 수동 commit을 exactly-once로 착각
 

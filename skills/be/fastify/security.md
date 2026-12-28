@@ -1,6 +1,6 @@
 # Fastify Security
 
-> 이 파일은 **Fastify 5** 전용 구현을 다룬다. 2026년에 인증·검증 우회 권고가 여러 건 나왔으므로 `fastify` 5.12.10 이상, `@fastify/jwt` 10.2.10 이상을 쓴다. `@fastify/rate-limit`은 `refund`가 있는 11.3 이상이다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다. `fastify`와 `@fastify/jwt`에는 인증·검증 우회 권고가 나온 적이 있으므로, 기존 프로젝트라면 먼저 패키지 매니저의 `audit`으로 설치된 버전을 점검한다.
 > Framework-agnostic 보안 이론(JWT 구조, RBAC vs ABAC, password hashing 원칙, CSRF/XSS/SQL injection 방어, Rate Limiting 전략)은 [../security.md](../security.md)를 참조하라.
 
 ## 목차
@@ -381,6 +381,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
   };
 
   // 성공한 로그인은 세지 않는다. 먼저 세고 돌려줘야 동시에 온 시도가 한도를 넘지 못한다
+  // @fastify/rate-limit 11.3 미만은 refund를 오류 없이 무시하고 한 번 더 센다
   const refundOnSuccess = async (request: FastifyRequest, reply: FastifyReply) => {
     if (reply.statusCode !== 200) return;
     await Promise.all(accountLimits.map((check) => check(request, { refund: true })));

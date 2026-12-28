@@ -1,6 +1,6 @@
 # NestJS + Drizzle ORM Integration
 
-> 이 파일은 **NestJS 12 + Drizzle ORM 0.45** 통합 구현을 다룬다. 요청 검증 pipe 외에는 11도 같다.
+> 이 파일은 **NestJS + Drizzle ORM** 통합 구현을 다룬다. 요청 검증 pipe 외에는 NestJS 11도 같다.
 > Drizzle schema 정의, relation, query builder 기본 사용법은 [../drizzle-orm.md](../drizzle-orm.md)에 정식 정의가 있다. Transaction isolation level, connection pooling, migration 전략은 [../database.md](../database.md)를 참조하라.
 
 ## 목차
@@ -518,7 +518,7 @@ export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UserPublic = z.infer<typeof userResponseSchema>;
 ```
 
-Nest 12는 Zod schema를 내장 pipe로 검증한다:
+Zod schema는 내장 pipe로 검증한다(NestJS 11에는 없다):
 
 ```typescript
 // main.ts: app.useGlobalPipes(new StandardSchemaValidationPipe()); — '@nestjs/common'에서 import
@@ -526,7 +526,7 @@ Nest 12는 Zod schema를 내장 pipe로 검증한다:
 create(@Body({ schema: createUserSchema }) dto: CreateUserInput) { /* ... */ }
 ```
 
-> **주의**: `ValidationPipe`는 class-validator 전용이라 Zod schema를 검증하지 않는다. 커뮤니티 라이브러리 `nestjs-zod`는 peer가 Nest 10·11뿐이므로 11에서만 쓴다. 프로젝트 일관성상 **class-validator를 기본으로 하고 Drizzle schema는 DB 타입 생성에만 쓰는 것이 단순**하다.
+> **주의**: `ValidationPipe`는 class-validator 전용이라 Zod schema를 검증하지 않는다. 커뮤니티 라이브러리 `nestjs-zod`는 NestJS 새 메이저 지원이 늦으므로 `peerDependencies`가 지금 쓰는 NestJS를 포함할 때만 쓴다. 프로젝트 일관성상 **class-validator를 기본으로 하고 Drizzle schema는 DB 타입 생성에만 쓰는 것이 단순**하다.
 
 ## 안티패턴
 

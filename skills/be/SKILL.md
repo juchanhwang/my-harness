@@ -1,8 +1,8 @@
 ---
 name: be
 description: >
-  백엔드 도메인 knowledge. Node.js/TypeScript 기반 서버 개발 — Fastify 5 또는 NestJS 12(11 포함)
-  framework variant 지원, PostgreSQL 16+/Drizzle ORM, Redis, BullMQ, Pino, Vitest 공통 stack.
+  백엔드 도메인 knowledge. Node.js/TypeScript 기반 서버 개발 — Fastify 또는 NestJS
+  framework variant 지원, PostgreSQL/Drizzle ORM, Redis, BullMQ, Pino, Vitest 공통 stack.
   API 설계, DB 스키마/쿼리, 인증/보안, 캐싱, 메시지 큐, 동시성, 분산 시스템, 마이크로서비스,
   성능 최적화, 장애 대응, 배포, 모니터링 시 활성화.
   사용자가 API endpoint, DB 스키마, 쿼리 최적화, 인증 플로우, 캐시 전략, 큐 처리,
@@ -14,7 +14,7 @@ description: >
 
 # BE Domain Knowledge
 
-이 skill은 두 framework variant(**Fastify 5**, **NestJS 12**)를 지원한다. NestJS 11 프로젝트에도 쓸 수 있고, 11에서 다른 점은 각 문서에 표시돼 있다.
+이 skill은 두 framework variant(**Fastify**, **NestJS**)를 지원한다. NestJS 11 프로젝트에서 다른 점은 각 문서에 표시돼 있다.
 모든 BE 작업은 **framework 결정 → 해당 variant 디렉토리 + 공통 파일 Read** 순서로 진행한다.
 
 ## Framework Selection (필수: 작업 시작 전 결정)
@@ -41,8 +41,8 @@ description: >
    질문 템플릿:
    ```
    이 프로젝트는 어느 BE framework를 사용하시겠습니까?
-   - Fastify 5: 가벼운 plugin 기반, 유연성 우선, 직접 구조 설계
-   - NestJS 12: opinionated DI 컨테이너, 데코레이터 기반, 엔터프라이즈 패턴 내장
+   - Fastify: 가벼운 plugin 기반, 유연성 우선, 직접 구조 설계
+   - NestJS: opinionated DI 컨테이너, 데코레이터 기반, 엔터프라이즈 패턴 내장
    ```
 
 3. **결정 후** — 해당 framework variant 디렉토리(`fastify/` 또는 `nestjs/`)의 파일을 우선 참조하고, framework-agnostic 지식은 `be/` 루트 파일에서 가져온다. 양쪽 모두 같은 skill 내부이므로 cross-link는 상대 경로로 작동한다.
@@ -64,11 +64,20 @@ description: >
 - 시스템 철학: "견고하고 확장 가능한 시스템"
 - **개발 방법론: DDD (Domain-Driven Design) 기본 적용** — Fastify·NestJS 프로젝트의 BE 구현은 DDD 패턴을 기본으로 따른다. 코드 작성 전 `domain-driven-design.md`를 반드시 Read하라. 단순 CRUD만으로 충분한 경우 명시적으로 opt-out할 수 있으나, 기본값은 DDD다.
 - 4대 원칙: 안정성(Reliability), 확장성(Scalability), 관찰 가능성(Observability), 보안(Security)
-- 기술 스택 (공통): TypeScript strict, Node.js 24+(신규는 26 LTS), PostgreSQL 16+, Drizzle ORM 0.45, Redis, BullMQ 6, Pino, Vitest, Zod 4 (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. v3식 `z.string().email()`·`message`는 deprecated)
-- 기술 스택 (framework): Fastify 5(5.12.10 이상) **또는** NestJS 12(12.7.0 이상, 11을 유지한다면 11.2.13 이상) — 위 Framework Selection 규칙으로 결정한다. 하한은 인증·검증 우회와 서비스 거부 취약점이 고쳐진 버전이다([Fastify](https://github.com/fastify/fastify/security/advisories), [NestJS](https://github.com/nestjs/nest/security/advisories))
-- **버전 규칙**: 위 버전은 새 프로젝트의 기준이다. 기존 프로젝트에서는 `package.json`과 lockfile에 설치된 버전을 따르고, 업그레이드는 요청받을 때만 한다. 라이브러리 API는 버전마다 바뀌므로, 설치된 버전이 이 문서의 기준과 다르거나 예시의 API가 설치된 타입에 없으면 context7이나 공식 문서로 확인하고 공식 문서를 우선한다
+- 기술 스택 (공통): TypeScript strict, Node.js, PostgreSQL, Drizzle ORM, Redis, BullMQ, Pino, Vitest, Zod (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. `z.string().email()`·`message`는 deprecated)
+- 기술 스택 (framework): Fastify **또는** NestJS — 위 Framework Selection 규칙으로 결정한다
+- 버전: 새 프로젝트는 최신 안정판, 기존 프로젝트는 설치된 버전 — 아래 [버전 규칙](#버전-규칙)
 - API 계약: RFC 9457 Problem Details 표준, Breaking change는 versioning
 - 안티패턴: Happy path만 구현, 추측 기반 최적화, "나중에 보안 처리", 로그 없는 시스템, DDD 없이 비즈니스 로직 구현
+
+### 버전 규칙
+
+- **새 프로젝트는 최신 안정판을 쓴다.** 기억하는 최신 버전은 이미 지난 것일 수 있으므로 `npm view <패키지> version`으로 확인하고 설치한다. Node.js는 최신 LTS([릴리스 목록](https://nodejs.org/dist/index.json)에서 `lts`가 `false`가 아닌 첫 항목), DB·Redis 서버는 호스팅이 제공하는 최신 안정 메이저를 쓴다.
+- **함께 쓰는 패키지끼리 `peerDependencies`가 맞는지 본다.** 새 메이저를 아직 지원하지 않는 패키지가 있으면 그 패키지를 대신할 방법을 먼저 찾는다. 없으면 모두가 지원하는 가장 높은 버전을 쓰고 사용자에게 알린다.
+- **기존 프로젝트는 `package.json`과 lockfile에 설치된 버전을 따른다.** 업그레이드는 요청받을 때만 한다. 취약한 버전인지는 패키지 매니저의 `audit`으로 확인하고, 해당하면 사용자에게 알린다.
+- **설치된 버전이 아래 기록과 메이저(0.x는 마이너)가 다르거나 예시의 API가 설치된 타입에 없으면**, context7이나 공식 문서로 확인하고 공식 문서를 우선한다.
+
+> 예시를 확인한 버전(기록일 뿐 권장 버전이 아니다): Node.js 24, Fastify 5, NestJS 12(차이는 11), PostgreSQL 16, Redis 7, Drizzle ORM 0.45, BullMQ 6, Zod 4, Vitest 5, Sentry 11
 
 ---
 

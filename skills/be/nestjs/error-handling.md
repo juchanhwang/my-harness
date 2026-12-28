@@ -1,6 +1,6 @@
 # NestJS Error Handling
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 에러 분류(Operational vs Programmer), `AppError` 계층 설계, Pino 로깅 패턴은 [../error-handling.md](../error-handling.md)에 정식 정의가 있다.
 
 ## 목차

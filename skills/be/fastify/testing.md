@@ -1,6 +1,6 @@
 # Fastify Testing
 
-> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다.
 > Framework-agnostic 테스트 전략(테스트 피라미드, Unit vs Integration vs E2E, Test Doubles)은 [../testing.md](../testing.md)를 참조하라.
 
 ## 목차

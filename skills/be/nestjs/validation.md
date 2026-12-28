@@ -1,6 +1,6 @@
 # NestJS Validation (DTO + class-validator)
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 입력 검증 원칙(Zero-trust, fail-fast, sanitization)은 [../security.md](../security.md#3-input-validation)에 정식 정의가 있다.
 
 ## 목차
@@ -21,7 +21,7 @@
 14. [References](#references-공식-문서)
 
 > **Zero-trust input validation 원칙**(모든 경계에서 검증, client 신뢰 금지, sanitization)은 [../security.md](../security.md#3-input-validation)에 정식 정의가 있다.
-> 이 파일은 NestJS의 `class-validator` + `ValidationPipe` 통합에 집중한다. 12에서 Zod 스키마로 검증하는 방법과 선택 기준은 [Standard Schema(Zod) 검증](#standard-schemazod-검증)에 있다.
+> 이 파일은 NestJS의 `class-validator` + `ValidationPipe` 통합에 집중한다. Zod 스키마로 검증하는 방법과 선택 기준은 [Standard Schema(Zod) 검증](#standard-schemazod-검증)에 있다.
 
 ## DTO를 클래스로 만들어야 하는 이유
 
@@ -522,7 +522,7 @@ export function IsEmailUnique() {
 
 ## Standard Schema(Zod) 검증
 
-12부터 있는 `StandardSchemaValidationPipe`는 DTO 클래스 대신 스키마로 검증한다. Zod 4, Valibot, ArkType처럼 [Standard Schema](https://standardschema.dev/)를 구현한 라이브러리를 쓸 수 있다. 11에는 없다.
+`StandardSchemaValidationPipe`는 DTO 클래스 대신 스키마로 검증한다. Zod, Valibot, ArkType처럼 [Standard Schema](https://standardschema.dev/)를 구현한 라이브러리를 쓸 수 있다. NestJS 11에는 없다.
 
 ```typescript
 // src/modules/users/dto/create-user.schema.ts
@@ -561,7 +561,7 @@ findOne(@Param('id', { schema: z.uuid() }) id: string) {}
 
 | 상황 | 선택 |
 |---|---|
-| 이미 class-validator DTO를 쓰는 프로젝트, 11 프로젝트 | `ValidationPipe` + class-validator |
+| 이미 class-validator DTO를 쓰는 프로젝트, NestJS 11 프로젝트 | `ValidationPipe` + class-validator |
 | Mapped Types, Swagger CLI plugin, DI가 필요한 validator를 쓴다 | `ValidationPipe` + class-validator |
 | 같은 스키마를 프런트엔드·큐 메시지·환경 변수 검증과 공유한다 | `StandardSchemaValidationPipe` |
 | `drizzle-zod`로 테이블에서 만든 스키마를 쓴다 ([./drizzle-integration.md](./drizzle-integration.md#drizzle-zod로-dtoschema-공유)) | `StandardSchemaValidationPipe` |

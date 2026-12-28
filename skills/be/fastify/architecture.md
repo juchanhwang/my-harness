@@ -1,6 +1,6 @@
 # Fastify Architecture
 
-> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다.
 > Framework-agnostic 아키텍처 원칙(Layered, Service Layer, Event-Driven)은 [../architecture.md](../architecture.md)를 참조하라.
 
 ## 목차

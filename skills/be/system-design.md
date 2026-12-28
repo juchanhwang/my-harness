@@ -231,7 +231,7 @@ CREATE TABLE events_3 PARTITION OF events FOR VALUES WITH (MODULUS 4, REMAINDER 
 // next.config.js
 module.exports = {
   images: {
-    // images.domains는 Next.js 14부터 deprecated. 프로토콜과 경로까지 좁혀서 허용한다
+    // images.domains는 deprecated. 프로토콜과 경로까지 좁혀서 허용한다
     remotePatterns: [{ protocol: 'https', hostname: 'cdn.example.com', pathname: '/images/**' }],
   },
   headers: async () => [

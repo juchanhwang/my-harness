@@ -39,7 +39,7 @@ Node.js event loop는 libuv 위에서 동작하며, 6개 phase를 순환한다.
   2. Promise.then() — 그 다음
 ```
 
-> Node.js 20(libuv 1.45)부터 timers는 loop에 들어가기 전에 한 번 실행되고, 이후 매 반복에서는 poll phase **뒤에** 실행된다([문서](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick)). 그림의 순서에 기대어 timer와 I/O 콜백의 선후를 가정하지 않는다.
+> timers는 loop에 들어가기 전에 한 번 실행되고, 이후 매 반복에서는 poll phase **뒤에** 실행된다([문서](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick)). 그림의 순서에 기대어 timer와 I/O 콜백의 선후를 가정하지 않는다.
 
 ### Phase 별 동작
 
@@ -342,7 +342,7 @@ if (cluster.isPrimary) {
 └─────────────────────────────────────┘
 ```
 
-> (*) 고정값이 아니다. 기본 한도는 Node.js 버전과 머신·컨테이너의 메모리에 따라 정해진다(예: Node.js 24에서 RAM 16GB는 약 4.2GB, 메모리 제한 512MB 컨테이너는 약 260MB). 실제 값은 `v8.getHeapStatistics().heap_size_limit`로 확인한다. semi-space 크기도 이 한도를 따른다.
+> (*) 고정값이 아니다. 기본 한도는 Node.js 버전과 머신·컨테이너의 메모리에 따라 정해진다(측정 예: RAM 16GB는 약 4.2GB, 메모리 제한 512MB 컨테이너는 약 260MB). 실제 값은 `v8.getHeapStatistics().heap_size_limit`로 확인한다. semi-space 크기도 이 한도를 따른다.
 
 ### GC 알고리즘
 
@@ -424,7 +424,7 @@ await pipeline(
 > 따옴표 안에 줄바꿈이 들어 있는 CSV는 `\n`으로 나누면 틀린다. 이런 파일은 `csv-parse` 같은 파서를 쓴다.
 
 ```typescript
-// HTTP 응답에 스트리밍 (postgres.js cursor. Drizzle 0.45의 PostgreSQL 쿼리 빌더에는 cursor가 없다)
+// HTTP 응답에 스트리밍 (postgres.js cursor. Drizzle의 PostgreSQL 쿼리 빌더에는 cursor가 없다)
 import { Readable } from 'node:stream';
 
 // 엑셀이 =, +, -, @로 시작하는 문자열을 수식으로 실행하지 않도록 막고, 구분자·따옴표를 이스케이프한다
@@ -468,7 +468,7 @@ const unsafe = Buffer.allocUnsafe(256); // 빠르지만 이전 메모리 데이�
 
 // Buffer 풀링 (빈번한 할당 최적화)
 // Buffer.poolSize >>> 1 보다 작은 Buffer는 내부 pool에서 할당
-// poolSize 기본값은 Node.js 24.18·26.3부터 64KiB, 그 전에는 8KiB
+// poolSize 기본값은 Node.js 버전에 따라 8KiB 또는 64KiB다
 const small = Buffer.from('hello');                      // pool 사용 (from, allocUnsafe, concat)
 const large = Buffer.allocUnsafe(Buffer.poolSize);       // 크기 초과 → 별도 할당
 const zeroed = Buffer.alloc(16);                         // alloc은 크기와 상관없이 pool을 쓰지 않는다

@@ -1,8 +1,8 @@
 # NestJS Architecture
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 아키텍처 원칙(Layered, Service Layer, Event-Driven, Monorepo 구조)은 [../architecture.md](../architecture.md)를 참조하라.
-> 예시는 CommonJS 프로젝트 기준이다. 12도 CommonJS를 그대로 지원하므로 기존 프로젝트를 ESM으로 바꿀 필요는 없다. ESM 프로젝트(`"type": "module"`)라면 상대 import에 확장자를 붙이고(`./cats.service.js`) `main.ts`에서 `await bootstrap()`을 쓴다.
+> 예시는 CommonJS 프로젝트 기준이다. NestJS는 CommonJS를 그대로 지원하므로 기존 프로젝트를 ESM으로 바꿀 필요는 없다. ESM 프로젝트(`"type": "module"`)라면 상대 import에 확장자를 붙이고(`./cats.service.js`) `main.ts`에서 `await bootstrap()`을 쓴다.
 
 ## 목차
 
@@ -213,7 +213,7 @@ export class AppModule {}
 
 ## ConfigurableModuleBuilder
 
-NestJS 9부터 있는 `ConfigurableModuleBuilder`는 위의 boilerplate를 자동 생성해 준다. 공식 문서가 권장하는 최신 방식이다.
+`ConfigurableModuleBuilder`는 위의 boilerplate를 자동 생성해 준다. 공식 문서가 권장하는 최신 방식이다.
 
 ```typescript
 // src/modules/redis/redis.module-definition.ts

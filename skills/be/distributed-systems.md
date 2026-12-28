@@ -318,7 +318,7 @@ async function saveReport(reportId: string, content: string, fence: number) {
 
 단일 Redis가 SPOF가 될 수 있으므로, 3~5개의 독립 Redis 인스턴스에 대해 과반수 이상 lock을 획득해야 한다.
 
-`redlock` 패키지는 2022년 5.0.0-beta.2 이후 갱신이 없다. ioredis 5 이상을 지원하는 포크 `@sesamecare-oss/redlock`을 쓴다(`package.json`의 license가 `UNLICENSED`로 적혀 있으니 도입 전에 라이선스를 확인한다).
+`redlock` 패키지는 2022년 이후 갱신이 없다. 지금의 ioredis를 지원하는 포크 `@sesamecare-oss/redlock`을 쓴다(`package.json`의 license가 `UNLICENSED`로 적혀 있으니 도입 전에 라이선스를 확인한다).
 
 ```typescript
 import { Redlock } from '@sesamecare-oss/redlock';

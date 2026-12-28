@@ -1,6 +1,6 @@
 # Fastify Error Handling
 
-> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다.
 > Framework-agnostic 에러 처리 이론(AppError 계층, Operational vs Programmer Error, 에러 처리 흐름)은 [../error-handling.md](../error-handling.md)를 참조하라.
 
 ## 목차

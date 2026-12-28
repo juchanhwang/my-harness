@@ -1,6 +1,6 @@
 # NestJS Testing
 
-> 이 파일은 **NestJS 12 + Vitest 5** 기준이다. `@nestjs/testing` API는 11도 같다.
+> 이 파일은 **NestJS + Vitest** 기준이다. `@nestjs/testing` API는 NestJS 11도 같다.
 > Framework-agnostic 테스트 전략(피라미드, test doubles, CI 통합)은 [../testing.md](../testing.md)에 정식 정의가 있다.
 
 ## 목차
@@ -24,7 +24,7 @@
 
 ## Vitest로 NestJS 테스트하기
 
-NestJS 12의 `nest new`는 Vitest를 기본으로 만든다(CommonJS 템플릿과 11은 Jest). `@nestjs/testing`은 test runner에 agnostic하다 (공식 인용: *"you can use any testing framework that you like, as Nest doesn't force any specific tooling"*).
+`nest new`는 Vitest를 기본으로 만든다(CommonJS 템플릿은 Jest). `@nestjs/testing`은 test runner에 agnostic하다 (공식 인용: *"you can use any testing framework that you like, as Nest doesn't force any specific tooling"*).
 
 ### 설정
 
@@ -76,7 +76,7 @@ export default defineConfig({
 });
 ```
 
-> **Decorator metadata**: NestJS DI는 `emitDecoratorMetadata`(reflection)에 의존한다. Vite 8의 transform은 `tsconfig.json`의 `emitDecoratorMetadata: true`, `experimentalDecorators: true`를 읽어 metadata를 만들므로 두 옵션만 켜면 된다. **Vite 7 이하**는 esbuild라 metadata가 없어 주입이 `undefined`가 된다. 이때는 `unplugin-swc`와 `@swc/core`를 설치하고 `plugins: [swc.vite({ module: { type: 'es6' } })]`를 추가한다.
+> **Decorator metadata**: NestJS DI는 `emitDecoratorMetadata`(reflection)에 의존한다. Vite의 transform은 `tsconfig.json`의 `emitDecoratorMetadata: true`, `experimentalDecorators: true`를 읽어 metadata를 만들므로 두 옵션만 켜면 된다. **Vite 7 이하**는 esbuild라 metadata가 없어 주입이 `undefined`가 된다. 이때는 `unplugin-swc`와 `@swc/core`를 설치하고 `plugins: [swc.vite({ module: { type: 'es6' } })]`를 추가한다.
 
 ### Jest → Vitest API 매핑
 
@@ -504,7 +504,7 @@ it('A', () => { repo.findById.mockResolvedValue(user); /* ... */ });
 it('B', () => { /* findById가 여전히 user를 돌려준다 */ });
 ```
 
-Vitest 5는 `clearMocks`가 기본 `true`라 호출 기록은 test마다 지워지지만, `mockResolvedValue`로 바꾼 **구현은 남는다**. mock을 `beforeEach`에서 새로 만들거나 config에 `mockReset: true`를 둔다. Vitest 4 이하는 호출 기록도 남으므로 `clearMocks: true`를 직접 켠다.
+`mockResolvedValue`로 바꾼 **구현은 다음 test까지 남는다**. mock을 `beforeEach`에서 새로 만들거나 config에 `mockReset: true`를 둔다. `mockReset`은 호출 기록도 함께 지운다. 호출 기록을 지우는 기본값은 Vitest 버전마다 다르므로 기본값에 기대지 않는다.
 
 ### 3. E2E test에서 `app.close()` 누락
 

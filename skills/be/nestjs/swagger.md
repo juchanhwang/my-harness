@@ -1,6 +1,6 @@
 # NestJS Swagger (OpenAPI)
 
-> 이 파일은 **NestJS 12 + `@nestjs/swagger` 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic API 설계 원칙(RESTful URL, HTTP method, versioning)은 [../api-design.md](../api-design.md)에 정식 정의가 있다.
 
 ## 목차
@@ -93,7 +93,7 @@ SwaggerModule.setup('docs', app, documentFactory);
 - **`/docs`만 막으면 부족하다.** `/docs-json`과 `/docs-yaml`로 전체 API 정의를 그대로 받을 수 있다.
 - **경로를 `api`로 두지 않는다.** 글로벌 prefix가 `/api`면 `app.use('/api', docsAuth)`가 API 전체에 걸린다.
 
-> **Helmet CSP 주의**: 12.1의 `app.useSecurityHeaders()`는 기본 CSP 그대로 Swagger UI가 동작한다. Fastify에 `helmet`을 직접 등록했고 UI가 CSP에 막힐 때만 아래처럼 푼다 (공식 경고). `'unsafe-inline'`이 앱의 모든 응답에 걸리므로 문서를 여는 환경에서만 적용한다.
+> **Helmet CSP 주의**: `app.useSecurityHeaders()`는 기본 CSP 그대로 Swagger UI가 동작한다. Fastify에 `helmet`을 직접 등록했고 UI가 CSP에 막힐 때만 아래처럼 푼다 (공식 경고). `'unsafe-inline'`이 앱의 모든 응답에 걸리므로 문서를 여는 환경에서만 적용한다.
 >
 > ```typescript
 > app.register(helmet, {

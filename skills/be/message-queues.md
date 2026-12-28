@@ -53,7 +53,7 @@ BullMQ는 Redis 기반 Node.js job queue로, 안정적인 비동기 작업 처�
 
 ```typescript
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
-import { Redis } from 'ioredis'; // BullMQ 6은 ioredis를 함께 설치하지 않는다 — 직접 설치한다
+import { Redis } from 'ioredis'; // BullMQ는 ioredis를 함께 설치하지 않는다 — 직접 설치한다
 
 const queueRedis = { host: 'localhost', port: 6379 }; // 캐시용 Redis와 다른 인스턴스 (아래 「운영 필수 설정」)
 
@@ -164,7 +164,7 @@ appendfsync everysec
 
 ### 반복 작업 (Cron)
 
-같은 scheduler ID로는 하나만 유지된다. 단 시작할 때마다 `upsertJobScheduler`를 그대로 부르면, 실행 시각에 Worker가 꺼져 있어 **밀린 실행이 지워지고** 다음 주기로 넘어간다(3시 작업인데 3시에 배포하면 그날 작업이 빠진다). 일정이 바뀌었을 때만 부른다. `queue.add()`의 `repeat` 옵션은 BullMQ 6에서 제거됐다. 타입 검사를 우회해 넘기면 오류 없이 **한 번만** 실행된다.
+같은 scheduler ID로는 하나만 유지된다. 단 시작할 때마다 `upsertJobScheduler`를 그대로 부르면, 실행 시각에 Worker가 꺼져 있어 **밀린 실행이 지워지고** 다음 주기로 넘어간다(3시 작업인데 3시에 배포하면 그날 작업이 빠진다). 일정이 바뀌었을 때만 부른다. `queue.add()`의 `repeat` 옵션은 제거됐다. 타입 검사를 우회해 넘기면 오류 없이 **한 번만** 실행된다.
 
 ```typescript
 // 앱 시작 때 부른다. 등록된 일정이 같으면 건드리지 않아 밀린 실행이 남는다

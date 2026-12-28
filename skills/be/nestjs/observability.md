@@ -1,6 +1,6 @@
 # NestJS Observability
 
-> 이 파일은 **NestJS 12** 기준이다(nestjs-pino 5, Pino 10, Terminus 12, Sentry 11, OpenTelemetry JS 2.x). 11에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 
 ## 목차
 
@@ -342,7 +342,7 @@ export class HealthController {
 }
 ```
 
-> 종료 중 503은 [`enableShutdownHooks()`](./lifecycle-shutdown.md#enableshutdownhooks--필수-opt-in)를 불러야 동작한다. `HealthCheckResult`의 `status`는 `'ok' | 'error' | 'shutting_down'` 중 하나다(12부터 `'degraded'` 추가).
+> 종료 중 503은 [`enableShutdownHooks()`](./lifecycle-shutdown.md#enableshutdownhooks--필수-opt-in)를 불러야 동작한다. `HealthCheckResult`의 `status`는 `'ok' | 'error' | 'shutting_down' | 'degraded'` 중 하나다(`@nestjs/terminus` 11에는 `'degraded'`가 없다).
 >
 > `@Public()`과 `@SkipThrottle()`은 [./security.md](./security.md#전역-jwtauthguard와-rolesguard)의 전역 guard에서 제외하는 표시다. 빠뜨리면 probe가 401·429를 받아 Pod가 재시작되거나 트래픽에서 빠진다. 전역 guard가 없으면 뺀다.
 
@@ -383,7 +383,7 @@ export class DatabaseHealthIndicator {
 }
 ```
 
-> **Note**: `.attempt()`와 `.withTimeout()`은 `@nestjs/terminus` 12부터 있다. 11에서는 `const indicator = this.indicatorService.check(key)` 뒤에 `try/catch`로 `indicator.up()`과 `indicator.down({ message: 'unreachable' })`을 돌려준다. `HealthIndicator` 상속과 `HealthCheckError`는 12에서 제거되었다.
+> **Note**: `.attempt()`와 `.withTimeout()`은 `@nestjs/terminus` 11에 없다. 최신 terminus는 NestJS 11도 지원하므로 새로 설치한다면 최신을 쓴다. terminus 11이 이미 설치돼 있으면 `const indicator = this.indicatorService.check(key)` 뒤에 `try/catch`로 `indicator.up()`과 `indicator.down({ message: 'unreachable' })`을 돌려준다. `HealthIndicator` 상속과 `HealthCheckError`는 제거되었으므로 쓰지 않는다.
 
 ### Redis Indicator
 
@@ -400,7 +400,7 @@ await this.redis.ping();
 
 공식 문서에서 제공하는 built-in indicator:
 
-- `FetchHealthIndicator` — 외부 HTTP 엔드포인트 ping, 추가 패키지 불필요 (12부터. 11은 `@nestjs/axios`가 필요한 `HttpHealthIndicator`)
+- `FetchHealthIndicator` — 외부 HTTP 엔드포인트 ping, 추가 패키지 불필요 (`@nestjs/terminus` 11은 `@nestjs/axios`가 필요한 `HttpHealthIndicator`)
 - `TypeOrmHealthIndicator`, `MongooseHealthIndicator`, `SequelizeHealthIndicator`, `MikroOrmHealthIndicator`, `PrismaHealthIndicator`
 - `MemoryHealthIndicator`: `checkHeap`, `checkRSS`
 - `DiskHealthIndicator`: `checkStorage`
@@ -537,7 +537,7 @@ export const sdk = new NodeSDK({
 sdk.start();
 ```
 
-앱 코드보다 먼저 로드되도록 실행 명령에 넣는다. `@nestjs/*` 12는 ESM이라 앱을 CommonJS로 빌드해도 로더 플래그가 있어야 경로별 span(`GET /orders/:id`)이 생긴다:
+앱 코드보다 먼저 로드되도록 실행 명령에 넣는다. `@nestjs/*`는 ESM이라(NestJS 11까지는 CommonJS) 앱을 CommonJS로 빌드해도 로더 플래그가 있어야 경로별 span(`GET /orders/:id`)이 생긴다:
 
 ```bash
 # CommonJS 빌드
@@ -564,11 +564,11 @@ export class TracingShutdownService implements OnApplicationShutdown {
 }
 ```
 
-> **주의**: `@opentelemetry/instrumentation-nestjs-core`(controller·handler span)는 아직 Nest 12를 지원하지 않는다. HTTP·Express·pg span은 나온다. OpenTelemetry JS SDK API는 버전업이 잦으므로 설치한 버전의 공식 문서를 확인하라.
+> **주의**: `@opentelemetry/instrumentation-nestjs-core`(controller·handler span)는 NestJS 새 메이저 지원이 늦다. 지원 범위 밖이면 오류 없이 그 span만 빠지고 HTTP·Express·pg span은 나온다. README의 지원 버전을 확인한다. OpenTelemetry JS SDK API는 버전업이 잦으므로 설치한 버전의 공식 문서를 확인하라.
 
 ## Sentry 통합
 
-`@sentry/nestjs`(공식 SDK) 11 기준이다. 원칙(5xx만 전송, PII scrub, source map)은 [../observability.md#5-error-tracking-sentry](../observability.md#5-error-tracking-sentry)에 정식 정의가 있다.
+공식 SDK `@sentry/nestjs`를 쓴다. 원칙(5xx만 전송, PII scrub, source map)은 [../observability.md#5-error-tracking-sentry](../observability.md#5-error-tracking-sentry)에 정식 정의가 있다.
 
 ```typescript
 // src/instrument.ts

@@ -1,6 +1,6 @@
 # NestJS Request Lifecycle
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic 미들웨어 체인 개념(onion model)은 [../architecture.md](../architecture.md)에, 구조화 로깅/tracing은 [../observability.md](../observability.md)에 정식 정의가 있다.
 
 ## 목차
@@ -247,7 +247,7 @@ export class TrimPipe implements PipeTransform<string, string> {
 **모든 uncaught exception**을 catch 해서 응답으로 변환한다. 전역 filter는 [./error-handling.md](./error-handling.md#problem-details-filter)의 `ProblemDetailsFilter` 하나를 쓴다. `@Catch()` filter를 직접 만들면 다음을 빠뜨리기 쉽다:
 
 - **5xx 로그**: filter가 예외를 받아 응답으로 바꾸면 Nest의 기본 오류 로그도 남지 않는다. 원래 예외를 로그와 Sentry에 남기고, 응답에는 일반 문구만 넣는다.
-- **`HttpException`이 아닌 4xx**: body 크기 초과(413)는 11의 Express adapter에서 `HttpException`이 아닌 오류로 온다. `instanceof HttpException`만 검사하면 500이 된다(12는 413으로 변환한다).
+- **`HttpException`이 아닌 4xx**: body 크기 초과(413)는 NestJS 11의 Express adapter에서 `HttpException`이 아닌 오류로 온다. `instanceof HttpException`만 검사하면 500이 된다(그 뒤 버전은 413으로 변환한다).
 - **`instance`의 쿼리스트링**: `request.url`에는 토큰이 들어 있을 수 있다. `?` 앞까지만 쓴다.
 
 > **공식 경고 (두 가지)**:

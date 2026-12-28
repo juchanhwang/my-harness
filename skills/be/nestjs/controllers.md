@@ -1,6 +1,6 @@
 # NestJS Controllers
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic REST 설계 원칙(리소스 중심, HTTP method, status code, RFC 9457)은 [../api-design.md](../api-design.md)를 참조하라.
 
 ## 목차
@@ -102,7 +102,7 @@ export class CatsController {
 ### Route Wildcard
 
 ```typescript
-// Express 5 이상에서 네임드 와일드카드 필요 (공식 문서 경고)
+// Express에서는 네임드 와일드카드 필요 (공식 문서 경고)
 @Get('abcd/*splat') // splat은 와일드카드 이름 — 의미 없음
 findAll() { /* ... */ }
 ```
@@ -124,7 +124,7 @@ export class CatsController {
 }
 ```
 
-12부터는 순서 실수를 시작할 때 잡을 수 있다(11에는 없는 옵션이다):
+순서 실수를 시작할 때 잡을 수 있다(NestJS 11에는 없는 옵션이다):
 
 ```typescript
 const app = await NestFactory.create(AppModule, {
@@ -575,7 +575,7 @@ findOne() {}
 search() {} // 도달 불가
 ```
 
-static 먼저, parameterized 나중에. 12에서는 `routeConflictPolicy`로 시작할 때 확인한다([라우트 순서 경고](#라우트-순서-경고)).
+static 먼저, parameterized 나중에. `routeConflictPolicy`로 시작할 때 확인한다([라우트 순서 경고](#라우트-순서-경고)).
 
 ### 5. Controller에 `providers`로 service가 아닌 값 주입
 

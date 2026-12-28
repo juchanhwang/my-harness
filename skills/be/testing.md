@@ -198,7 +198,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:<프로덕션과 같은 메이저>
         env:
           POSTGRES_DB: app_test # 이름이 _test로 끝나야 테스트가 시작된다
           POSTGRES_USER: test
@@ -207,9 +207,10 @@ jobs:
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
 
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: '24' }
+      # action은 최신 릴리스의 커밋 SHA로 고정한다 (security.md의 공급망 항목)
+      - uses: actions/checkout@<커밋 SHA>
+      - uses: actions/setup-node@<커밋 SHA>
+        with: { node-version: '<배포 이미지와 같은 버전>' }
       - run: npm ci
       - run: npm run test # migration은 테스트의 globalSetup이 적용한다
         env:

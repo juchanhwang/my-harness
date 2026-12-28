@@ -321,7 +321,7 @@ SELECT pg_create_logical_replication_slot('order_slot', 'pgoutput');
 ```
 
 * 원본 DB에 `wal_level = logical`이 필요하다(재시작 필요). PostgreSQL 19부터는 `replica`에서도 slot을 만들면 자동으로 켜진다.
-* **slot을 읽지 않으면 WAL이 계속 쌓여 디스크가 찬다.** `max_slot_wal_keep_size`로 상한을 두고 `pg_replication_slots`를 감시한다. 18부터는 `idle_replication_slot_timeout`도 있다.
+* **slot을 읽지 않으면 WAL이 계속 쌓여 디스크가 찬다.** `max_slot_wal_keep_size`로 상한을 두고 `pg_replication_slots`를 감시한다. PostgreSQL 18부터는 `idle_replication_slot_timeout`도 있다.
 
 ### WAL 기반 CDC (Debezium 개념)
 

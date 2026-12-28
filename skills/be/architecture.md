@@ -216,7 +216,7 @@ project-root/
 }
 ```
 
-Turborepo 2의 기본값인 [Strict Mode](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables)는 `env`에 적지 않은 변수를 태스크에 넘기지 않는다. 빌드·실행에 쓰는 변수가 있으면 그 태스크에도 적는다.
+Turborepo의 기본값인 [Strict Mode](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables)는 `env`에 적지 않은 변수를 태스크에 넘기지 않는다. 빌드·실행에 쓰는 변수가 있으면 그 태스크에도 적는다.
 
 ## 5. Event-Driven Architecture (선택적)
 

@@ -176,7 +176,7 @@ pool.on('error', (err) => console.error('Unexpected pool error', err.message));
 export const db: DrizzleDB = drizzle(pool, { schema });
 ```
 
-> 이 문서의 예시는 0.45 기준이다. 설치된 버전이 1.0이면 `relations()`는 `defineRelations()`로, `db.query`의 `where: eq(…)`는 객체 형식(`where: { id }`)으로, `drizzle(pool, { schema })`는 `drizzle({ client: pool, relations })`로 바뀐다. ([변경 안내](https://orm.drizzle.team/docs/relations-v1-v2))
+> 이 문서의 예시는 1.0 이전 API다. 설치된 버전이 1.0 이상이면 `relations()`는 `defineRelations()`로, `db.query`의 `where: eq(…)`는 객체 형식(`where: { id }`)으로, `drizzle(pool, { schema })`는 `drizzle({ client: pool, relations })`로 바뀐다. ([변경 안내](https://orm.drizzle.team/docs/relations-v1-v2))
 
 ### DB 오류 코드 읽기
 

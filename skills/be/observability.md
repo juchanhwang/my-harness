@@ -216,7 +216,7 @@ Sentry는 에러를 **스택 트레이스, 사용자 컨텍스트, 브레드크�
 ### 원칙
 
 * **4xx는 보고하지 않음** — 클라이언트 에러는 noise
-* **PII는 수집 단계에서 끈다** — v11은 `dataCollection`을 비워 두면 요청·응답 body, 사용자 정보, DB 바인딩 값, 지역 변수를 기본으로 보낸다([MIGRATION](https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md)). `beforeSend`에서 헤더 몇 개를 지우는 것으로는 부족하다
+* **PII는 수집 단계에서 끈다** — `dataCollection`을 비워 두면 요청·응답 body, 사용자 정보, DB 바인딩 값, 지역 변수를 기본으로 보낸다([MIGRATION](https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md)). `beforeSend`에서 헤더 몇 개를 지우는 것으로는 부족하다
 * **Sampling** — 트래픽이 많으면 `tracesSampleRate`로 일부만 수집
 * **User context 포함** — `Sentry.setUser({ id })`로 ID만. 이메일·이름은 넣지 않는다
 

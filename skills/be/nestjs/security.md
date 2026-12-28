@@ -1,6 +1,6 @@
 # NestJS Security
 
-> 이 파일은 **NestJS 12** 기준 구현을 다룬다. 11에서 다른 점은 해당 자리에 적는다(가드·토큰·로그인 제한 코드는 11에서도 그대로 동작한다).
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다(가드·토큰·로그인 제한 코드는 11에서도 그대로 동작한다).
 > Framework-agnostic 보안 이론(JWT 구조, RBAC와 ABAC, 비밀번호 해싱, CSRF·XSS, rate limit 전략)은 [../security.md](../security.md)를 참조하라.
 
 ## 목차
@@ -29,7 +29,7 @@
 
 패키지는 `@nestjs/jwt`, `@nestjs/throttler`, `@node-rs/argon2`, `cookie-parser`를 쓴다. 아래 예시는 `@nestjs/*`, `drizzle-orm`, `node:crypto`의 import를 생략했다.
 
-> Nest 12 전용 공식 패키지 [`@nestjs/authentication`](https://docs.nestjs.com/security/authentication)과 [`@nestjs/authorization`](https://docs.nestjs.com/security/authorization)도 있다. 세션, refresh 회전, 2단계 인증, OIDC까지 필요한 새 프로젝트라면 먼저 검토한다. 이 문서는 11과 12에서 모두 쓰는 `@nestjs/jwt` 구성을 다룬다.
+> 공식 패키지 [`@nestjs/authentication`](https://docs.nestjs.com/security/authentication)과 [`@nestjs/authorization`](https://docs.nestjs.com/security/authorization)도 있다(NestJS 11에서는 쓸 수 없다). 세션, refresh 회전, 2단계 인증, OIDC까지 필요한 새 프로젝트라면 먼저 검토한다. 이 문서는 NestJS 11에서도 쓸 수 있는 `@nestjs/jwt` 구성을 다룬다.
 
 ## `user` 모양과 데코레이터
 
@@ -315,15 +315,15 @@ export const THROTTLERS: ThrottlerOptions[] = [
   {
     name: 'account', ttl: minutes(15), limit: 5, // body에 email이 있는 라우트만, 이메일+IP당
     skipIf: hasNoEmail,
-    getTracker: (req) => `${accountEmail(req)}|${normalizeIp(req.ip)}`, // normalizeIp는 throttler 6.7 이상
+    getTracker: (req) => `${accountEmail(req)}|${normalizeIp(req.ip)}`, // normalizeIp는 '@nestjs/throttler'가 제공한다
   },
   // 이메일당. 여러 IP로 나눈 추측을 막는다. ttl이 짧은 것부터 검사하므로 위에서 막힌 요청은 여기서 세지 않는다
   { name: 'accountTotal', ttl: hours(1), limit: 100, skipIf: hasNoEmail, getTracker: accountEmail },
 ];
 ```
 
-- **프록시 뒤 IP**: 프록시의 주소를 지정한다. Express는 `app.set('trust proxy', ['loopback', '10.0.0.0/8'])`, Fastify는 `new FastifyAdapter({ trustProxy: '10.0.0.0/8' })`. 설정이 없으면 모든 사용자가 프록시 IP 하나로 묶인다. `true`로 두면 클라이언트가 보낸 `X-Forwarded-For`를 믿어 헤더만 바꾸면 제한을 피한다. Fastify 5.12.1 이상에서 숫자(hop 수)를 주면 아무 프록시도 믿지 않는다.
-- **인스턴스가 둘 이상**: 기본 저장소는 프로세스 메모리라 인스턴스마다 따로 센다. `storage`에 Redis 구현을 넣는다. 커뮤니티 패키지 `@nest-lab/throttler-storage-redis` 1.2.0의 peer 범위는 Nest 11까지다. 12에서는 새 버전의 범위를 확인하거나 `ThrottlerStorage`를 구현한다.
+- **프록시 뒤 IP**: 프록시의 주소를 지정한다. Express는 `app.set('trust proxy', ['loopback', '10.0.0.0/8'])`, Fastify는 `new FastifyAdapter({ trustProxy: '10.0.0.0/8' })`. 설정이 없으면 모든 사용자가 프록시 IP 하나로 묶인다. `true`로 두면 클라이언트가 보낸 `X-Forwarded-For`를 믿어 헤더만 바꾸면 제한을 피한다. Fastify에는 숫자(hop 수)를 주지 않는다. 아무 프록시도 믿지 않는 설정이 된다.
+- **인스턴스가 둘 이상**: 기본 저장소는 프로세스 메모리라 인스턴스마다 따로 센다. `storage`에 Redis 구현을 넣는다. 커뮤니티 패키지 `@nest-lab/throttler-storage-redis`는 `peerDependencies`가 지금 쓰는 NestJS를 포함할 때만 쓰고, 아니면 `ThrottlerStorage`를 구현한다.
 - **`accountTotal`을 낮추지 않는다**: 1시간 100회면 IP 하나(시간당 20회)로는 채울 수 없고, 채워져도 1시간 안에 풀린다. 낮추거나 창을 늘리면 남의 계정을 잠그기 쉬워진다. 한도를 넘으면 알리고 CAPTCHA나 이메일 확인 같은 추가 검증을 요구한다.
 - 헬스체크에는 `@Public()`과 `@SkipThrottle({ default: true, account: true })`을 함께 붙인다.
 
@@ -333,19 +333,19 @@ export const THROTTLERS: ThrottlerOptions[] = [
 // src/main.ts
 const ALLOWED_ORIGINS = ['https://app.example.com'];
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
-app.useSecurityHeaders(); // 12.1 이상 내장(기본값은 Helmet 8과 같다). 11은 helmet을 설치해 app.use(helmet())
+app.useSecurityHeaders(); // 내장(기본값은 Helmet과 같다). NestJS 11은 helmet을 설치해 app.use(helmet())
 app.enableCors({
   origin: ALLOWED_ORIGINS, // 생략하거나 true로 두면 모든 사이트가 허용된다. true + credentials는 로그인된 응답까지 내준다
   credentials: true, allowedHeaders: ['Content-Type', 'Authorization'],
   methods: ['GET', 'POST', 'PATCH', 'DELETE'], // Fastify 기본값에는 PATCH·DELETE가 없다
 });
-app.enableCsrfProtection({ trustedOrigins: ALLOWED_ORIGINS }); // 12.1 이상 내장. 11에는 없다
+app.enableCsrfProtection({ trustedOrigins: ALLOWED_ORIGINS }); // 내장. NestJS 11에는 없다
 app.set('trust proxy', ['loopback', '10.0.0.0/8']);
 app.use(cookieParser()); // Fastify adapter는 @fastify/cookie와 reply.setCookie
 ```
 
 - 앞의 세 줄은 `create()` 바로 뒤에 부른다. 먼저 등록된 미들웨어가 직접 응답하면 적용되지 않는다. CORS를 CSRF보다 먼저 불러야 CSRF의 403에도 CORS 헤더가 붙는다.
-- `SameSite=Strict` 쿠키는 `app.example.com`에서 `api.example.com`으로는 전송된다. 등록 도메인이 다르면 전송되지 않으므로 `SameSite=None`으로 바꾸고 CSRF 방어를 반드시 켠다(11은 `csrf-csrf` 같은 토큰 방식).
+- `SameSite=Strict` 쿠키는 `app.example.com`에서 `api.example.com`으로는 전송된다. 등록 도메인이 다르면 전송되지 않으므로 `SameSite=None`으로 바꾸고 CSRF 방어를 반드시 켠다(NestJS 11은 `csrf-csrf` 같은 토큰 방식).
 
 ## 확인할 요청
 

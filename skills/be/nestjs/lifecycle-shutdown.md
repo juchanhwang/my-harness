@@ -1,6 +1,6 @@
 # NestJS Lifecycle Hooks & Graceful Shutdown
 
-> 이 파일은 **NestJS 12** 기준이다. 11(11.2.13 이상)에서 다른 점은 해당 위치에 표시한다.
+> 이 파일은 **NestJS** 전용 구현을 다룬다. NestJS 11에서 다른 점은 해당 위치에 표시한다.
 > Framework-agnostic graceful shutdown 절차(SIGTERM 처리, in-flight request 완료, connection drain)는 [../resilience.md#graceful-shutdown](../resilience.md#graceful-shutdown)에 정식 정의가 있다.
 
 ## 목차
@@ -67,7 +67,7 @@ import {
 
 > **중요 경고**:
 > 1. (공식 인용) *"The lifecycle hooks listed above are not triggered for request-scoped classes. Request-scoped classes are not tied to the application lifecycle."*
-> 2. 초기화 hook은 모듈 단위로, 앞 모듈을 `await`한 뒤 실행된다. **깊게 import된 모듈과 `@Global()` 모듈이 먼저, 루트 모듈이 마지막**이다. **종료 hook은 반대 순서**다. 그래서 `@Global()` `DatabaseModule`의 연결은 feature 모듈의 worker가 닫힌 뒤에 닫힌다. 11에서는 같은 모듈 안의 hook이 동시에 실행되므로, 순서가 필요한 둘은 다른 모듈에 둔다.
+> 2. 초기화 hook은 모듈 단위로, 앞 모듈을 `await`한 뒤 실행된다. **깊게 import된 모듈과 `@Global()` 모듈이 먼저, 루트 모듈이 마지막**이다. **종료 hook은 반대 순서**다. 그래서 `@Global()` `DatabaseModule`의 연결은 feature 모듈의 worker가 닫힌 뒤에 닫힌다. NestJS 11에서는 같은 모듈 안의 hook이 동시에 실행되므로, 순서가 필요한 둘은 다른 모듈에 둔다.
 > 3. (공식 인용) *"`onModuleInit` and `onApplicationBootstrap` are only triggered if you explicitly call `app.init()` or `app.listen()`."*
 
 ## `onModuleInit` / `onApplicationBootstrap` — 초기화
@@ -149,7 +149,7 @@ async function bootstrap(): Promise<void> {
 bootstrap();
 ```
 
-- **`useProcessExit: true`** (11.1.10부터): 기본 동작은 hook이 끝난 뒤 같은 신호를 자신에게 다시 보내 죽는 것이라 `exit` 이벤트가 나지 않는다. 그러면 Pino가 버퍼를 비우지 못해 `onApplicationShutdown`에서 남긴 로그가 사라진다. 이 옵션을 켜면 정상 종료 코드가 143이 아니라 0이 된다.
+- **`useProcessExit: true`**: 기본 동작은 hook이 끝난 뒤 같은 신호를 자신에게 다시 보내 죽는 것이라 `exit` 이벤트가 나지 않는다. 그러면 Pino가 버퍼를 비우지 못해 `onApplicationShutdown`에서 남긴 로그가 사라진다. 이 옵션을 켜면 정상 종료 코드가 143이 아니라 0이 된다.
 - **상한 타이머**: Nest에는 종료 전체의 시간 제한이 없다. 끝나지 않는 job이나 SSE 응답 하나가 종료를 막으면 SIGKILL까지 매달린다. 플랫폼 유예 시간을 늘리면 25초도 함께 늘린다.
 
 > **공식 경고 (Windows)**: *"SIGTERM will never work on Windows because killing a process in the task manager is unconditional."* Windows에서는 `SIGINT`, `SIGBREAK`만 동작한다. production은 Linux를 기준으로 설계하라.
@@ -303,7 +303,7 @@ TerminusModule.forRoot({ gracefulShutdownTimeoutMs: 5_000 })
 `beforeApplicationShutdown`에서 `health.check()`를 쓰는 endpoint(`/health/ready`)가 503 `shutting_down`이 되고, 5초 동안 일반 요청은 계속 처리한 뒤 HTTP 서버를 닫는다. 대기는 **SIGTERM일 때만** 한다(`app.close()`나 SIGINT에는 바로 닫는다).
 
 - 대기 시간은 endpoints 제거가 전파되는 시간보다 길게, 강제 종료 상한(25초)에서 요청·job 처리 시간을 뺀 값보다 짧게 잡는다.
-- Nest 12의 `return503OnClosing` 옵션과 함께 쓰지 않는다. 종료가 시작되자마자 모든 요청을 503으로 거절하므로 기다리는 의미가 없어진다.
+- `return503OnClosing` 옵션과 함께 쓰지 않는다. 종료가 시작되자마자 모든 요청을 503으로 거절하므로 기다리는 의미가 없어진다.
 
 ### 2. BullMQ worker 정리
 

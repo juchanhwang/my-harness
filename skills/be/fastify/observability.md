@@ -1,6 +1,6 @@
 # Fastify Observability
 
-> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다.
 > Framework-agnostic observability 원칙(3 pillars, Pino 로그 레벨 가이드, RED metrics, OpenTelemetry 이론, Sentry 원칙)은 [../observability.md](../observability.md)를 참조하라.
 
 ## 목차
@@ -192,7 +192,7 @@ Sentry.init({
   dsn: process.env.SENTRY_DSN,
   environment: process.env.NODE_ENV,
   tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
-  // v11은 비워 두면 요청·응답 body, 사용자 정보, DB 바인딩 값, 지역 변수까지 수집한다
+  // 비워 두면 요청·응답 body, 사용자 정보, DB 바인딩 값, 지역 변수까지 수집한다
   dataCollection: {
     userInfo: false,
     cookies: false,

@@ -186,7 +186,7 @@ const transferSchema = z.object({
   amount: z.number().positive().max(10_000_000),
 }).refine(
   (data) => data.fromAccountId !== data.toAccountId,
-  { error: 'Cannot transfer to the same account' } // Zod 4: message 파라미터는 deprecated
+  { error: 'Cannot transfer to the same account' } // Zod의 message 파라미터는 deprecated
 );
 ```
 

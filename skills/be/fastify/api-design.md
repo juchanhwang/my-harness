@@ -1,6 +1,6 @@
 # Fastify API Design
 
-> 이 파일은 **Fastify 5** (5.12.10 이상) 전용 구현을 다룬다.
+> 이 파일은 **Fastify** 전용 구현을 다룬다.
 > Framework-agnostic REST 원칙, HTTP 메소드/상태코드, RFC 9457 Problem Details 이론은 [../api-design.md](../api-design.md)를 참조하라.
 
 ## 목차
@@ -163,7 +163,7 @@ export const listTransactionsSchema = {
 * **Validation 자동화** — 스키마 위반 시 Fastify가 400 응답 자동 생성
 * **Response serialization** — 응답 객체가 스키마에 정의된 필드만 포함하도록 자동 필터링 (민감 정보 유출 방지)
 * **OpenAPI 문서 생성** — `@fastify/swagger`로 자동 문서화
-* **TypeScript 통합** — `typebox`(1.x)와 `@fastify/type-provider-typebox` 사용 시 타입 자동 추론
+* **TypeScript 통합** — `typebox`와 `@fastify/type-provider-typebox` 사용 시 타입 자동 추론
 
 ## Handler 패턴
 
