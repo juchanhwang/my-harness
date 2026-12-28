@@ -50,6 +50,8 @@ description: >
 
 4. **Fastify도 NestJS도 아닌 기존 프로젝트** (다른 Node.js 서버, 다른 언어 포함) — 프로젝트의 기존 스택, 코드 패턴, CLAUDE.md를 따른다. 이 skill에서는 태스크에 맞는 **공통 파일만** 골라 원칙(트랜잭션, 인가, 멱등성, 재시도, 검증 등)을 참고하고, 코드는 그 프로젝트의 언어와 라이브러리로 쓴다. Fastify·NestJS·Drizzle·BullMQ·Zod 도입이나 폴더·계층 구조의 변경은 사용자가 요청할 때만 한다. `code-quality.md`의 판단 질문은 언어와 무관하게 쓸 수 있다. 기존 규칙과 어긋나는 구조를 들이면 유지보수할 사람이 두 방식을 함께 떠안기 때문이다.
 
+5. **Fastify나 NestJS지만 ORM·테스트·검증 도구가 이 skill과 다른 기존 프로젝트** (Prisma, TypeORM, Jest, class-validator 등) — 쓰고 있는 도구를 그대로 쓴다. Drizzle·Vitest·Zod 예시에서는 구조와 원칙(규칙 분리, 트랜잭션 범위, 인가 조건, 테스트 대상)만 가져오고, API는 그 도구의 공식 문서로 확인한다. `nestjs/drizzle-integration.md`처럼 쓰지 않는 도구만 다루는 문서는 읽지 않는다. 도구 교체는 사용자가 요청할 때만 한다.
+
 ### Framework-agnostic vs Framework-specific 분류
 
 | 카테고리 | 위치 | 비고 |
@@ -71,7 +73,7 @@ description: >
   - 다른 기능의 데이터는 조회는 직접 해도 되고, 변경은 그 기능의 서비스를 부른다. 한 트랜잭션이면 `tx`를 넘긴다
 - **신호가 보이면 그 기능만 올릴 것**: 서비스 함수 → 순수 규칙 함수 → 상태를 다루는 규칙을 한곳으로 → Aggregate. DDD·인터페이스·CQRS는 기본값이 아니다. 신호표는 `code-quality.md` 2절에 있다
 - **운영 원칙**: 안정성(timeout·재시도·graceful shutdown), 확장성(stateless), 관찰 가능성(구조화 로그·메트릭), 보안(모든 입력 검증과 인가를 처음부터)
-- 기술 스택 (공통): TypeScript strict, Node.js, PostgreSQL, Drizzle ORM, Redis, BullMQ, Pino, Vitest, Zod (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. `z.string().email()`·`message`는 deprecated)
+- 기술 스택 (공통): TypeScript strict, Node.js, PostgreSQL, Drizzle ORM, Redis, BullMQ, Pino, Vitest, Zod (`z.email()`·`z.url()`·`z.uuid()` 최상위 함수와 `error` 파라미터를 쓴다. `z.string().email()`·`message`는 deprecated). 기존 프로젝트가 다른 도구를 쓰면 결정 규칙 5번을 따른다
 - 기술 스택 (framework): Fastify **또는** NestJS — 위 Framework Selection 규칙으로 결정한다
 - 버전: 새 프로젝트는 최신 안정판, 기존 프로젝트는 설치된 버전 — 아래 [버전 규칙](#버전-규칙)
 - API 계약: RFC 9457 Problem Details 표준, Breaking change는 versioning
@@ -94,7 +96,7 @@ description: >
 
 매핑 테이블의 참조 파일에는 이 스택에서 검증된 패턴, 안티패턴, 버전별로 달라진 API가 담겨 있다.
 이를 읽지 않으면 규칙이 여러 곳에 흩어진 구조, 인가 누락, 이벤트 유실, 제거된 API 사용처럼 겉으로는 동작하지만 나중에 비용이 되는 코드를 만들기 쉽다.
-**코드를 작성하거나 리뷰하기 전에 아래 매핑 테이블에서 태스크에 해당하는 파일을 반드시 Read하라.**
+**코드를 작성하거나 리뷰하기 전에 아래 매핑 테이블에서 태스크에 해당하는 파일을 반드시 Read하라.** 읽은 뒤에는 [파일 배치표](#코드를-쓰기-전-파일-배치표)를 쓰고 구현한다.
 
 **기본 경로**: `~/.claude/skills/be/` — 아래 테이블의 파일명 앞에 이 경로를 붙여서 Read한다.
 공통 파일은 그대로(`database.md`), Fastify variant는 `fastify/architecture.md`, NestJS variant는 `nestjs/architecture.md` 형태로 표기한다.
@@ -150,6 +152,18 @@ description: >
 - **서비스 간 통신 설계** (framework 무관) → `system-design.md` + `message-queues.md` + `networking.md` + `resilience.md`
 
 **모든 API 구현 전 필수**: shared/api-contracts.md 확인 (FE-BE 간 계약, 존재 시) + 기존 코드 패턴 확인
+
+---
+
+## 코드를 쓰기 전: 파일 배치표
+
+**업무 기능을 더하거나 바꿀 때는 코드를 쓰기 전에 아래 표를 메시지로 쓴다.** 머릿속으로만 정하면 구현하면서 가까운 파일에 계속 덧붙이게 된다.
+
+| 파일 | 새 파일인가 | 이번에 넣거나 고칠 함수 | 이 파일을 바꾸게 만드는 업무 |
+|---|---|---|---|
+
+- 마지막 칸에는 이번 일뿐 아니라 그 파일에 이미 있는 업무도 모두 적는다
+- 서비스 파일의 마지막 칸에 업무가 둘 이상이면, 이번에 더하거나 크게 고치는 업무를 [`code-quality.md` 5.6절](code-quality.md#56-이미-여러-업무가-모인-서비스에-기능을-더할-때)대로 새 서비스에 둔다. 표를 고친 뒤 그대로 구현한다
 
 ---
 
