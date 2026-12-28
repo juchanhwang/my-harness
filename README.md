@@ -59,7 +59,7 @@ my-harness/
 
 | 스킬 | 역할 | 참조 파일 |
 |---|---|---|
-| `be` | 백엔드 — Node.js/TS, PostgreSQL/Drizzle, Redis, BullMQ, Fastify 5 / NestJS 11 variant | 44개 |
+| `be` | 백엔드 — 서버 코드 구조·코드 품질, Node.js/TS, PostgreSQL/Drizzle, Redis, BullMQ, Fastify / NestJS variant | 46개 |
 | `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 36개 |
 | `po` | 프로덕트 오너 — 비전/전략, PRD, 우선순위, 사용자 리서치, 성장 | 24개 |
 | `designer` | 디자인 — UI/UX, 디자인 시스템, 토큰, 접근성, 리서치 | 24개 |
@@ -68,15 +68,16 @@ my-harness/
 | `data-analyst` | 데이터 — SQL, 퍼널/코호트 분석, A/B 테스트, 대시보드 | 24개 |
 
 <details>
-<summary><b><code>be</code> 참조 파일 (44) — framework-agnostic 25 + Fastify 7 + NestJS 12</b></summary>
+<summary><b><code>be</code> 참조 파일 (46) — framework-agnostic 26 + Fastify 7 + NestJS 13</b></summary>
 
-#### Framework-agnostic (`be/`) — 25 files
+#### Framework-agnostic (`be/`) — 26 files
 
-**API & Architecture**
+**Architecture & Code Quality**
 
 | 파일 | 역할 |
 |---|---|
-| `architecture.md` | 레이어드 아키텍처·서비스 계층·이벤트 기반 설계 |
+| `code-quality.md` | 가독성·예측 가능성·응집도·결합도, 구조를 올리는 신호, 리뷰 점검표 |
+| `architecture.md` | 기능별 폴더·계층 분리·기능 사이의 호출·이벤트 기반 설계 |
 | `api-design.md` | REST/gRPC·리소스 모델링·페이지네이션·버저닝 |
 | `system-design.md` | 시스템 설계·리버스 프록시·로드 밸런서 |
 | `microservices.md` | 서비스 분해·API Gateway·서비스 간 통신 |
@@ -90,7 +91,7 @@ my-harness/
 | `postgresql.md` | PostgreSQL 고유 기능·인덱스·쿼리 튜닝 |
 | `drizzle-orm.md` | Drizzle schema·쿼리 빌더·관계 정의 |
 | `data-patterns.md` | Event Sourcing·CQRS·Saga |
-| `domain-driven-design.md` | Aggregate·Repository·Bounded Context |
+| `domain-driven-design.md` | Aggregate·Repository·Bounded Context (신호가 보인 기능에만) |
 
 **Runtime & Performance**
 
@@ -134,7 +135,7 @@ my-harness/
 | `security.md` | `@fastify/jwt`·`@fastify/rate-limit`·`@fastify/helmet` |
 | `testing.md` | `app.inject()` 통합 테스트 |
 
-#### NestJS variant (`be/nestjs/`) — 12 files
+#### NestJS variant (`be/nestjs/`) — 13 files
 
 | 파일 | 역할 |
 |---|---|
@@ -143,6 +144,7 @@ my-harness/
 | `controllers.md` | `@Controller`·`@Get/Post`·Guards·Interceptors |
 | `request-lifecycle.md` | Middleware → Guard → Interceptor → Pipe → Filter |
 | `validation.md` | class-validator·DTO·ValidationPipe |
+| `security.md` | 인증 Guard·권한·refresh 토큰 회전·요청 제한 |
 | `error-handling.md` | `@Catch`·ExceptionFilter·HttpException |
 | `observability.md` | nestjs-pino·`@nestjs/terminus`·OpenTelemetry |
 | `lifecycle-shutdown.md` | `OnModuleDestroy`·`enableShutdownHooks` |
