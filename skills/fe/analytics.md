@@ -75,19 +75,6 @@ export const analytics = new Analytics();
 ## 4. React 통합
 
 ```tsx
-// hooks/useTrack.ts
-import { analytics } from '@/lib/analytics';
-
-export function useTrack() {
-  return {
-    track: (event: string, properties?: Record<string, unknown>) => {
-      analytics.track(event, properties);
-    },
-  };
-}
-```
-
-```tsx
 // components/PageViewTracker.tsx — 자동 페이지뷰 추적
 'use client';
 
@@ -159,7 +146,7 @@ function trackFunnelStep(step: typeof SIGNUP_FUNNEL[number], index: number) {
 
 ## ❌ 안티패턴
 
-* **분석 라이브러리 직접 import**: 추상화 레이어를 통해 사용
+* **여러 파일에서 분석 라이브러리 직접 import**: 추상화 레이어를 통해 사용
 * **사소한 클릭 모두 추적**: 의미 있는 액션만 추적
 * **이벤트에 PII 포함**: 이메일, 전화번호 등 개인정보 전송 금지
 * **이벤트 네이밍 불일치**: `[object]_[action]` 형식 준수

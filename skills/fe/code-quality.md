@@ -360,30 +360,7 @@ if (retryCount > MAX_RETRY_COUNT) { /* ... */ }
 
 폼의 유효성 검사, 상태 관리, 제출 로직은 한 곳에서 관리한다.
 
-```tsx
-// ✅ 폼 관련 로직이 응집됨
-function useSignupForm() {
-  const [values, setValues] = useState({ email: '', password: '' });
-
-  const errors = useMemo(() => ({
-    email: !isValidEmail(values.email) ? '올바른 이메일을 입력하세요' : null,
-    password: values.password.length < MIN_PASSWORD_LENGTH
-      ? `비밀번호는 ${MIN_PASSWORD_LENGTH}자 이상이어야 합니다`
-      : null,
-  }), [values]);
-
-  const isValid = Object.values(errors).every(e => e === null);
-
-  const handleSubmit = async () => {
-    if (!isValid) return;
-    await signupAPI(values);
-  };
-
-  return { values, setValues, errors, isValid, handleSubmit };
-}
-```
-
-**응집의 단위를 먼저 정한다 — 필드 단위 vs 폼 전체 단위.** 위 예시는 폼 전체 단위다. 어느 쪽이 맞는지는 **변경이 필드 단위로 일어나는지, 폼 단위로 일어나는지**로 결정한다.
+**응집의 단위를 먼저 정한다 — 필드 단위 vs 폼 전체 단위.** 어느 쪽이 맞는지는 **변경이 필드 단위로 일어나는지, 폼 단위로 일어나는지**로 결정한다.
 
 | | 필드 단위 응집 | 폼 전체 단위 응집 |
 |---|---|---|
@@ -516,20 +493,15 @@ function Page() {
 
 ### 4.4 외부 라이브러리 래핑
 
-외부 라이브러리 의존은 래퍼를 통해 간접적으로 사용한다. 라이브러리 교체 시 수정 범위를 최소화한다. 어떤 라이브러리를 선택·도입·교체할지에 대한 판단 기준은 [libraries.md](libraries.md) 참조.
+하나라도 해당하면 감싼다.
 
-```tsx
-// ✅ 외부 의존 래핑
-// lib/analytics.ts
-import mixpanel from 'mixpanel-browser';
+1. **호출마다 같은 처리가 반복된다** — 인증·에러 변환을 맡는 API 클라이언트([async-patterns.md](async-patterns.md)), 같은 스타일을 입히는 디자인 시스템 컴포넌트
+2. **외부 업체 SDK의 같은 호출을 여러 파일에서 부른다** — 이벤트 전송([analytics.md §3](analytics.md#3-추상화-레이어)), 에러 보고, 결제 요청. 그 호출만 감싸고 초기화와 나머지 기능은 SDK를 직접 쓴다
+3. **Server Component에서 렌더할 외부 컴포넌트를 바로 쓸 수 없다** — 훅·브라우저 API를 쓰는데 `'use client'`가 없거나, 함수 props를 넘기거나, `ssr: false`가 필요할 때([build-optimization.md §1.4](build-optimization.md))
 
-export function trackEvent(name: string, properties?: Record<string, unknown>) {
-  mixpanel.track(name, properties);
-}
+그 밖에는 직접 쓴다(React Hook Form, TanStack Query, Zustand, es-toolkit). 공통 설정은 `QueryClient`의 `defaultOptions`처럼 라이브러리가 주는 자리에 둔다. `useOrders` 같은 데이터 훅은 래퍼가 아니다(§1.2).
 
-// 사용하는 곳에서는 mixpanel을 직접 import하지 않음
-import { trackEvent } from '@/lib/analytics';
-```
+어떤 라이브러리를 선택·도입·교체할지는 [libraries.md](libraries.md)를 참조한다.
 
 ***
 
