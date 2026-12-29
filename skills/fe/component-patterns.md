@@ -403,8 +403,8 @@ Kent 본인의 주의: **"this pattern works best when it's applied to complex h
 Render prop + 여러 핸들러 merge가 필요한 Combobox·Autocomplete·Form field 수준에서 쓴다. [Downshift](https://github.com/downshift-js/downshift)가 대표적 — 소비자가 어떤 element를 어떻게 렌더할지 완전히 제어하고, 컴포넌트는 필요한 props(핸들러·ARIA)를 함수로 제공한다. [Kent의 원문](https://kentcdodds.com/blog/how-to-give-rendering-control-to-users-with-prop-getters)에서 `callAll` 유틸:
 
 ```tsx
-const callAll = (...fns: Array<((...args: any[]) => void) | undefined>) =>
-  (...args: any[]) => fns.forEach((fn) => fn && fn(...args));
+const callAll = <Args extends unknown[]>(...fns: Array<((...args: Args) => void) | undefined>) =>
+  (...args: Args) => fns.forEach((fn) => fn?.(...args));
 
 function useToggle() {
   const [on, setOn] = React.useState(false);

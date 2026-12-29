@@ -6,7 +6,7 @@
 
 1. [타입 선언 컨벤션](#1-타입-선언-컨벤션) — type vs interface, enum 금지
 2. [타입 안전성 도구](#2-타입-안전성-도구) — satisfies, as const, as 단언
-3. [금지 패턴](#3-금지-패턴)
+3. [금지 패턴](#3-금지-패턴) — `var`·`any`·`enum` 등, 린트로 강제
 4. [스택별 타입 패턴](#4-스택별-타입-패턴) — Zod, TanStack Query, Zustand
 5. [readonly](#5-readonly)
 6. [tsconfig 권장 설정](#6-tsconfig-권장-설정)
@@ -186,14 +186,39 @@ const fakeRepo = { findById: vi.fn() } as unknown as UserRepository; // 테스�
 
 ## 3. 금지 패턴
 
-| 패턴 | 왜 금지하는가 | 대안 |
-|---|---|---|
-| `any` | 타입 체크가 전파적으로 꺼진다. `any`를 받은 변수를 다른 함수에 넘기면 거기서도 타입 검사가 무력화된다 | `unknown` + 타입 가드 |
-| `@ts-ignore` / `@ts-expect-error` | 타입 에러를 숨기면 런타임 버그로 이어진다 | 타입을 수정하거나 타입 가드로 좁히기 |
-| `as any` | `any`와 동일한 문제 + 단언의 위험까지 합산 | `unknown` + 타입 가드, 또는 정확한 타입 단언 |
-| `enum` | JS 런타임에 없는 TS 전용 기능, 수치형·문자열 동작 불일치 | union type 또는 `as const` 객체 |
-| 타입 중복 정의 | Zod 스키마와 별도 interface를 따로 관리하면 불일치 발생 | `z.infer<typeof schema>`로 파생 |
-| `catch (e) {}` | 에러 정보 손실 | `catch (error: unknown)` + 로깅 |
+| 패턴 | 왜 금지하는가 | 대안 | 막는 린트 규칙 |
+|---|---|---|---|
+| `var` | 블록 밖으로 새고 재선언돼도 에러가 없다 | `const`, 재할당할 때만 `let` | `no-var`, `prefer-const` |
+| `any`, `as any` | 타입 체크가 전파적으로 꺼진다. `any`를 받은 변수를 다른 함수에 넘기면 거기서도 타입 검사가 무력화된다 | `unknown` + 타입 가드 | `@typescript-eslint/no-explicit-any` |
+| `@ts-ignore` / `@ts-expect-error` | 타입 에러를 숨기면 런타임 버그로 이어진다 | 타입을 수정하거나 타입 가드로 좁히기 | `@typescript-eslint/ban-ts-comment` |
+| `enum` | JS 런타임에 없는 TS 전용 기능, 수치형·문자열 동작 불일치 | union type 또는 `as const` 객체 | `no-restricted-syntax` |
+| `catch (e) {}` | 에러 정보 손실 | `catch (error: unknown)` + 로깅 | `no-empty` (주석만 있으면 통과) |
+| 타입 중복 정의 | Zod 스키마와 별도 interface를 따로 관리하면 불일치 발생 | `z.infer<typeof schema>`로 파생 | 없음 — 리뷰에서 확인 |
+
+### 린트로 강제한다
+
+글로만 적은 규칙은 어길 수 있다. 위 규칙은 ESLint로 막고 CI에서 실패하게 한다. `typescript-eslint`의 `recommended`만으로는 설명을 적은 `@ts-expect-error`, `enum`, 빈 `catch {}`가 통과하므로 규칙을 더한다.
+
+```js
+// eslint.config.js
+import { defineConfig } from 'eslint/config';
+import tseslint from 'typescript-eslint';
+
+export default defineConfig(tseslint.configs.recommended, {
+  linterOptions: { noInlineConfig: true }, // eslint-disable 주석을 무시한다
+  rules: {
+    '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': true }], // 기본값은 설명을 적으면 허용한다
+    'no-empty': 'error',
+    'no-restricted-syntax': ['error', { selector: 'TSEnumDeclaration', message: 'union type을 쓴다' }],
+  },
+});
+```
+
+- **Next.js**: `tseslint.configs.recommended` 대신 `eslint-config-next/core-web-vitals`와 `eslint-config-next/typescript`를 함께 넣는다. 뒤의 설정이 `recommended`를 포함한다.
+- **예외**: `eslint-disable` 주석으로 끄지 않는다. 꼭 필요하면 설정 파일에 대상 파일과 이유를 적는다.
+- **린트가 없거나 위 규칙이 꺼진 프로젝트**: 설정을 바로 바꾸지 않고, 추가할 규칙과 이유를 먼저 제안한다.
+
+> 📎 출처: [typescript-eslint · Shared Configs](https://typescript-eslint.io/users/configs/) · [ban-ts-comment](https://typescript-eslint.io/rules/ban-ts-comment/) · [ESLint · Configure Rules](https://eslint.org/docs/latest/use/configure/rules) · [Next.js · ESLint](https://nextjs.org/docs/app/api-reference/config/eslint)
 
 ***
 

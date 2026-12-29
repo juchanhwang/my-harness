@@ -331,7 +331,7 @@ describe('AuthGuard', () => {
 
   it('비로그인 상태이면 로그인 페이지로 리다이렉트한다', () => {
     const pushMock = vi.fn();
-    vi.mocked(useRouter).mockReturnValue({ push: pushMock } as any);
+    vi.mocked(useRouter).mockReturnValue({ push: pushMock } as unknown as ReturnType<typeof useRouter>);
 
     render(
       <AuthProvider value={{ isLogin: false, user: null }}>
