@@ -20,21 +20,26 @@
 | -------------------- | -------------------- | -------------------- | ----------------- |
 | **서버 상태**            | 서버에서 가져온 데이터         | TanStack Query       | 주문 목록, 사용자 정보     |
 | **클라이언트 전역 상태**      | 앱 전체에서 공유하는 클라이언트 상태 | Zustand              | 테마, 사이드바 열림 여부 |
-| **UI 로컬 상태**         | 컴포넌트 내부 상태           | useState/useReducer  | 폼 입력값, 드롭다운 열림    |
+| **UI 로컬 상태**         | 컴포넌트 내부 상태           | useState/useReducer  | 단일 입력값, 드롭다운 열림  |
 | **URL 상태**           | URL에 반영되는 상태         | Next.js searchParams | 필터, 페이지네이션, 정렬    |
 | **Server Action 상태** | 폼 제출/mutation의 서버 응답 | useActionState       | 폼 에러, 서버 검증 결과    |
 
 ### 판단 흐름
 
+1~3번은 지금 몇 개가 쓰는지와 관계없이 **값의 성격**으로, 4~5번은 쓰는 범위로 정한다. 위에서부터 확인하고 처음 해당하는 곳에 둔다.
+
 ```
-이 상태는 서버 데이터인가?
-├── Yes → TanStack Query
-└── No → URL에 반영되어야 하는가? (새로고침·공유 시 유지, §4)
-    ├── Yes → URL 상태 (searchParams)
-    └── No → 여러 컴포넌트가 공유하는가?
-        ├── Yes → Zustand (전역)
-        └── No → useState/useReducer (로컬)
+1. 서버에서 가져온 값인가? (로그인한 사용자 정보 포함) → TanStack Query
+2. 링크로 열어도 같아야 하는가? (필터, 페이지)         → URL 상태 (§4)
+3. 앱 어디서나 같은 값인가? (테마, 사이드바)           → 전역 store. 지금 쓰는 곳이 둘뿐이어도 바로 둔다
+4. 한 컴포넌트만 쓰는가?                               → useState/useReducer
+5. 한 화면이나 한 흐름(결제 단계) 안에서 여럿이 쓰는가? → 가장 가까운 공통 부모 → 합성 → Context
 ```
+
+- **1번**: 서버 컴포넌트가 그리기만 하는 데이터는 상태로 두지 않는다([async-patterns.md §5](async-patterns.md#5-서버-컴포넌트-데이터-패칭)). Server Action 폼의 제출 결과는 `useActionState`로 받는다.
+- **2번**: 새로고침 뒤에 남기만 하면 되는 값(테마)은 URL에 두지 않는다. 3~5번으로 위치를 정하고 저장만 더한다(전역 store면 §2 `persist`).
+- **3번**: 프로젝트에 이미 있는 전역 store를 쓴다. 단, 서버가 초깃값을 정하는 값(쿠키에 저장한 테마)은 §2의 요청별 store를 쓴다. store 라이브러리가 없으면 둘 다 앱 루트의 Context를 쓴다. "나중에 전역이 될 것 같다"는 이유로는 올리지 않는다.
+- **5번**: 배치 방법은 [state-colocation.md](state-colocation.md)를 따른다.
 
 ***
 
@@ -74,6 +79,7 @@ export const useSettingsStore = create<SettingsState>()(
 
 - **`persist`에 토큰·세션·개인정보를 넣지 않는다.** 기본 저장소가 `localStorage`라 XSS 한 번이면 모두 읽힌다. 세션은 서버가 `httpOnly` 쿠키로 관리하고([security.md §6](security.md#6-인증-토큰-저장)), 로그인한 사용자 정보는 서버 상태이므로 TanStack Query로 다룬다.
 - **SSR(Next.js)에서는 `skipHydration: true`를 켜고** 마운트 뒤 `useEffect`에서 `useSettingsStore.persist.rehydrate()`를 부른다(공식 권장). 이 설정 없이 렌더 중에 `useSettingsStore.getState()`로 저장값을 읽으면 서버 HTML과 달라 hydration 에러가 난다. 훅 selector로 읽으면 에러는 나지 않는다. 어느 쪽이든 첫 화면은 초기값이었다가 저장값으로 바뀐다.
+- **서버가 초깃값을 정하는 값(쿠키에 저장한 테마, 라우트 파라미터)은 전역 store에 넣지 않는다.** 서버에서는 모듈 store를 여러 요청이 공유해 다른 사용자에게 값이 보일 수 있다. 요청마다 `createStore`로 만들어 Context로 전달한다([Zustand · Next.js](https://zustand.docs.pmnd.rs/learn/guides/nextjs)).
 
 > 📎 출처: [Zustand · persist](https://zustand.docs.pmnd.rs/reference/middlewares/persist) · [Zustand · SSR and hydration](https://zustand.docs.pmnd.rs/learn/guides/ssr-and-hydration) · [OWASP · HTML5 Security (Local Storage)](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)
 
@@ -215,8 +221,8 @@ function useToggleFavorite() {
 
 | 상태 종류 | 선택 |
 |---|---|
-| 필터, 검색, 정렬, 페이지네이션, 탭 선택 | **URL 상태** — 새로고침/공유 시 상태 유지 필요 |
-| 모달 열림/닫힘, 드롭다운, 호버, 임시 UI | `useState` — 일시적이고 공유 불필요 |
+| 필터, 검색, 정렬, 페이지네이션, 탭 선택 | **URL 상태** — 링크로 열어도 같아야 함 |
+| 한 화면에서만 여는 모달, 드롭다운, 호버, 임시 UI | `useState` — 일시적이고 공유 불필요 |
 
 URL 상태를 `useState`로 관리하면 새로고침/공유 시 상태가 사라진다. 반대로 일시 UI를 URL에 넣으면 히스토리가 오염된다.
 

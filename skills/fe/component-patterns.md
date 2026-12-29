@@ -263,8 +263,8 @@ export default async function OrdersPage() {
 
 // ✅ Client — 인터랙션만
 'use client';
-function OrderFilterBar() {
-  const [status, setStatus] = useState('all');
+function CopyOrderIdButton() {
+  const [copied, setCopied] = useState(false);
   // ...
 }
 ```
