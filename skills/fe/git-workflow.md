@@ -5,7 +5,7 @@
 ## 목차
 
 - [1. 브랜치 전략 — Trunk-Based Development](#1-브랜치-전략--trunk-based-development) — 브랜치 네이밍
-- [2. 커밋 메시지 (Conventional Commits)](#2-커밋-메시지-conventional-commits) — 예시, 타입
+- [2. 커밋 메시지 (Conventional Commits)](#2-커밋-메시지-conventional-commits)
 - [3. PR 작성](#3-pr-작성)
 - [4. 코드 리뷰](#4-코드-리뷰)
 - [5. Rebase vs Merge](#5-rebase-vs-merge)
@@ -50,36 +50,7 @@ hotfix/대상       # 긴급 프로덕션 수정
 
 ## 2. 커밋 메시지 (Conventional Commits)
 
-```
-<타입>: <제목> (50자 이내)
-
-<본문> (선택, 72자 줄바꿈)
-
-<푸터> (선택, 이슈 번호 등)
-```
-
-### 예시
-
-```
-feat: 사용자 프로필 페이지 추가
-
-- 프로필 정보 조회 API 연동
-- 프로필 수정 폼 구현
-- 아바타 업로드 기능
-
-Closes #123
-```
-
-### 타입
-
-| 타입       | 의미    | 예시                    |
-| -------- | ----- | --------------------- |
-| feat     | 새 기능  | feat: 결제 플로우 추가       |
-| fix      | 버그 수정 | fix: 헤더 레이아웃 깨짐 수정    |
-| refactor | 리팩토링  | refactor: 폼 컴포넌트 분리   |
-| perf     | 성능 개선 | perf: 이미지 레이지 로딩      |
-| test     | 테스트   | test: 사용자 훅 테스트 추가    |
-| chore    | 기타    | chore: ESLint 규칙 업데이트 |
+`commit-convention` 스킬을 따른다.
 
 ***
 
