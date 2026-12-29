@@ -4,7 +4,7 @@
 
 ## 목차
 
-- [1. 브랜치 전략 — Trunk-Based Development](#1-브랜치-전략--trunk-based-development) — 브랜치 네이밍
+- [1. 브랜치 전략](#1-브랜치-전략) — 기본값 GitHub Flow, 브랜치 네이밍
 - [2. 커밋 메시지 (Conventional Commits)](#2-커밋-메시지-conventional-commits)
 - [3. PR 작성](#3-pr-작성)
 - [4. 코드 리뷰](#4-코드-리뷰)
@@ -13,25 +13,26 @@
 
 ***
 
-## 1. 브랜치 전략 — Trunk-Based Development
+## 1. 브랜치 전략
 
-> 참조: [trunkbaseddevelopment.com](https://trunkbaseddevelopment.com/)
+프로젝트에 정해진 브랜치 전략이 있으면 그것을 따른다. `CLAUDE.md`·`README`, CI 설정, 최근 PR의 base 브랜치로 확인한다. 없으면 GitHub Flow를 쓴다.
 
-**원칙**: `main`은 항상 배포 가능한 상태를 유지한다. 장수 브랜치(`dev`, `develop`, `release`)는 만들지 않는다.
+### 기본값 — GitHub Flow
+
+> 참조: [GitHub Docs · GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow) · [GitHub Flow 원문](https://githubflow.github.io/) (배포·긴급 수정)
 
 ```
-main (프로덕션 + 개발)
- ├── feat/user-profile       # 1-2일 이내 머지
- ├── fix/header-layout       # 1-2일 이내 머지
- └── hotfix/critical-bug     # 긴급 수정
+main에서 브랜치 생성 → 커밋·push → PR → 리뷰·CI → main 머지 → 브랜치 삭제
 ```
 
-**규칙**:
+* **`main`은 항상 배포 가능한 상태** — 오래 유지하는 브랜치는 `main` 하나다
+* **머지하면 바로 배포** — 머지 전 확인은 preview 배포로 한다
+* **긴급 수정도 같은 흐름** — `main`에서 `hotfix/` 브랜치를 만들어 PR로 합친다
 
-* **단수 브랜치** — `dev`·`develop`·`release` 같은 장수 스테이징 브랜치는 만들지 않는다. 스테이징 환경은 필요하면 preview 배포로 대체한다
-* **1-2일 머지** — 피처 브랜치의 수명은 길어야 2일. 길어지면 분할을 고려한다
+**PR 크기** (GitHub Flow가 정한 것이 아니라 이 스킬의 기준):
+
+* **브랜치는 짧게** — 길어지면 PR을 나눈다
 * **PR 300-400줄** — 리뷰어가 집중할 수 있는 범위 ([code-review.md](code-review.md) 참조)
-* **Feature Flag** — 미완성 기능은 flag 뒤에 숨긴 채 머지한다. 브랜치에 숨기지 않는다
 * **수직 슬라이싱** — 큰 기능은 4단계로 쪼갠다 — (1) 데이터 레이어 (2) UI 컴포넌트 (3) 페이지 통합 (4) 테스트·접근성
 
 ### 브랜치 네이밍
@@ -90,11 +91,12 @@ Closes #123
 
 ## 5. Rebase vs Merge
 
+프로젝트에 정해진 머지 방식이 없으면 아래를 따른다.
+
 | 상황          | 방법           | 이유                    |
 | ----------- | ------------ | --------------------- |
-| feat → main | Squash Merge | 히스토리 깔끔 (1 PR = 1 커밋) |
+| 작업 브랜치(`hotfix/` 포함) → main | Squash Merge | 히스토리 깔끔 (1 PR = 1 커밋) |
 | main → feat | Rebase       | 선형 히스토리 유지            |
-| Hotfix      | Merge Commit | 긴급 수정 추적              |
 
 ```bash
 # main 최신 변경사항 가져오기

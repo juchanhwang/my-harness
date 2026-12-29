@@ -20,7 +20,7 @@
 name: CI
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -91,10 +91,11 @@ module.exports = {
 
 ## 3. 배포 전략
 
+GitHub Flow 기준이다. 프로젝트의 브랜치 전략이 다르면 그에 맞춘다 ([git-workflow.md](git-workflow.md) §1).
+
 | 전략 | 플랫폼 | 방법 |
 |---|---|---|
 | Preview Deploy | Vercel | PR마다 자동 프리뷰 URL 생성 |
-| Staging | Vercel/Railway | dev 브랜치 → staging 환경 |
 | Production | Vercel | main 머지 → 자동 배포 |
 
 ```
@@ -187,7 +188,7 @@ Vercel이 아닌 CI에서 Vercel Remote Cache를 사용하려면 **두 환경변
 | `TURBO_REMOTE_ONLY` | 로컬 캐시 무시, Remote Cache만 사용 |
 | `TURBO_REMOTE_CACHE_SIGNATURE_KEY` | HMAC-SHA256 아티팩트 서명. `turbo.json`에 `remoteCache.signature: true`도 필요하다 |
 
-→ PR 빌드에 `TURBO_REMOTE_CACHE_READ_ONLY=1`을 두면 CI에서는 push 빌드(1장 예제에서는 main·dev)만 Remote Cache에 쓴다.
+→ PR 빌드에 `TURBO_REMOTE_CACHE_READ_ONLY=1`을 두면 CI에서는 push 빌드(1장 예제에서는 main)만 Remote Cache에 쓴다.
 
 출처: [Turborepo Docs · System Environment Variables](https://turborepo.com/docs/reference/system-environment-variables)
 
