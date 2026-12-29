@@ -92,10 +92,14 @@ const mutation = useMutation({
 ## 3. 에러 모니터링
 
 ```tsx
-// Sentry 초기화는 monitoring.md §1.1을 따른다
-// 커스텀 에러 리포팅
-function reportError(error: Error, context?: Record<string, unknown>) {
-  Sentry.captureException(error, { extra: context });
+// lib/report-error.ts — Sentry 초기화는 monitoring.md §1.1을 따른다
+import * as Sentry from '@sentry/nextjs';
+
+export function reportError(
+  error: unknown,
+  context?: { tags?: Record<string, string>; extra?: Record<string, unknown> },
+) {
+  Sentry.captureException(error, context);
   console.error('[App Error]', error, context);
 }
 ```

@@ -28,6 +28,7 @@ API 클라이언트 수준에서 공통 에러를 처리한다. 인증 만료, �
 // lib/api-client.ts
 import axios from 'axios';
 import { ApiError } from './api-error'; // 정의: error-handling.md §1
+import { reportError } from './report-error'; // 정의: error-handling.md §3. 빠뜨리면 브라우저 전역 함수가 불려 타입 검사로 못 잡는다
 
 const apiClient = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL,
@@ -96,6 +97,7 @@ Next.js App Router를 사용하는 경우, Axios 대신 `fetch` 래퍼를 사용
 ```tsx
 // lib/api-client.ts
 import { ApiError } from './api-error'; // 정의: error-handling.md §1
+import { reportError } from './report-error'; // 정의: error-handling.md §3. 빠뜨리면 브라우저 전역 함수가 불려 타입 검사로 못 잡는다
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 

@@ -88,6 +88,8 @@ Sentry.setTag('app_version', process.env.NEXT_PUBLIC_APP_VERSION ?? 'unknown');
 
 ### 1.3 의도적 에러 캡처
 
+여러 파일에서 보고하면 아래의 `Sentry.captureException` 대신 [error-handling.md §3](error-handling.md#3-에러-모니터링)의 `reportError`를 부른다. 인자는 같다.
+
 ```ts
 try {
   await riskyOperation();
