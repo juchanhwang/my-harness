@@ -36,14 +36,9 @@
       "Bash(chmod -R 777:*)"
     ],
     "ask": [
-      "Bash(rm *)",
-      "Bash(rmdir *)",
-      "Bash(unlink *)",
       "Bash(shred *)",
       "Bash(trash *)",
-      "Bash(find * -delete*)",
       "Bash(git clean *)",
-      "Bash(mv *.Trash*)",
       "mcp__*delete*"
     ],
     "defaultMode": "auto",
