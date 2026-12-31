@@ -32,6 +32,9 @@ mode: pre-check | gate
 ## Resolved from <직전 리포트 경로>   # review·acceptance 재검증(rerun-of)만. 해소된 직전 finding id와 한 줄 근거
 - <finding id> — <근거>          # review는 R-n, acceptance는 A-n. 해소된 id만 적는다
 
+## 기준 밖 관찰                     # acceptance만. 판정·finding에 넣지 않음 — references/acceptance.md 「관찰과 판정」 5
+- <시나리오 id> — <콘솔 오류 | 4xx·5xx·실패한 요청 | 레이아웃 | 문구> — <관찰한 값>   # 없으면 「없음」
+
 ## E2E candidates                  # acceptance만, D25. 제안이며 QA가 작성하지 않음
 - <시나리오 id> — 이유(회귀 위험·빈도)
 
