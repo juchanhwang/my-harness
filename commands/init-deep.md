@@ -14,67 +14,22 @@ Generate hierarchical CLAUDE.md files. Root + complexity-scored subdirectories.
 
 ## Workflow (High-Level)
 
-1. **Discovery + Analysis** (concurrent) — Fire background explore agents + bash structure analysis + read existing CLAUDE.md
+1. **Discovery + Analysis** — Measure scale, analyze structure, read existing CLAUDE.md. Use explore agents only for large, independent areas
 2. **Score & Decide** — Determine CLAUDE.md locations from merged findings
-3. **Generate** — Root first, then subdirs in parallel
+3. **Generate** — Root first, then subdirs
 4. **Review** — Deduplicate, trim, validate
-
-<critical>
-**TaskCreate ALL phases. Mark in_progress → completed in real-time.**
-
-```
-TaskCreate({ subject: "Phase 1: Discovery + Analysis", description: "Fire explore agents + bash structure + read existing CLAUDE.md", activeForm: "Analyzing project structure" })
-TaskCreate({ subject: "Phase 2: Score & Decide locations", description: "Score directories, determine CLAUDE.md locations", activeForm: "Scoring directories" })
-TaskCreate({ subject: "Phase 3: Generate CLAUDE.md files", description: "Generate CLAUDE.md files (root + subdirs)", activeForm: "Generating CLAUDE.md files" })
-TaskCreate({ subject: "Phase 4: Review & Deduplicate", description: "Deduplicate, validate, trim", activeForm: "Reviewing and deduplicating" })
-```
-</critical>
 
 ---
 
-## Phase 1: Discovery + Analysis (Concurrent)
+## Phase 1: Discovery + Analysis
 
-**Mark Phase 1 as in_progress.**
+### Explore
 
-### Fire Background Explore Agents IMMEDIATELY
+먼저 아래 구조 분석으로 규모를 잰다. 파일 100개 이하이고 코드 2,000줄 이하면 에이전트 없이 Grep/Read로 직접 분석한다.
 
-Use the `Task` tool with `subagent_type="Explore"` and `run_in_background=true`. Don't wait — these run async while main session works.
+더 크면 서로 독립된 영역(패키지, 앱, 서버)마다 `Agent(subagent_type="Explore", run_in_background=true)`를 하나씩, 한 메시지에서 띄운다. 프롬프트에는 맡은 영역, 찾을 것(명령, 코드만 보면 틀리게 할 함정, 문서에 없는 규칙), 반환 형식을 쓴다. 에이전트에 맡긴 영역은 직접 다시 읽지 않는다.
 
-```
-Task(subagent_type="Explore", run_in_background=true, prompt="Project structure: PREDICT standard patterns for detected language → REPORT deviations only")
-Task(subagent_type="Explore", run_in_background=true, prompt="Entry points: FIND main files → REPORT non-standard organization")
-Task(subagent_type="Explore", run_in_background=true, prompt="Conventions: FIND config files (.eslintrc, pyproject.toml, .editorconfig, tsconfig.json, biome.json) → REPORT project-specific rules")
-Task(subagent_type="Explore", run_in_background=true, prompt="Anti-patterns: FIND 'DO NOT', 'NEVER', 'ALWAYS', 'DEPRECATED' comments → LIST forbidden patterns")
-Task(subagent_type="Explore", run_in_background=true, prompt="Build/CI: FIND .github/workflows, Makefile, docker files → REPORT non-standard patterns")
-Task(subagent_type="Explore", run_in_background=true, prompt="Test patterns: FIND test configs, test structure → REPORT unique conventions")
-```
-
-Fire ALL 6 agents in a SINGLE message (parallel tool calls).
-
-<dynamic-agents>
-**DYNAMIC AGENT SPAWNING**: After bash analysis, spawn ADDITIONAL explore agents based on project scale:
-
-| Factor | Threshold | Additional Agents |
-|--------|-----------|-------------------|
-| **Total files** | >100 | +1 per 100 files |
-| **Total lines** | >10k | +1 per 10k lines |
-| **Directory depth** | ≥4 | +2 for deep exploration |
-| **Large files (>500 lines)** | >10 files | +1 for complexity hotspots |
-| **Monorepo** | detected | +1 per package/workspace |
-| **Multiple languages** | >1 | +1 per language |
-
-```bash
-# Measure project scale first
-total_files=$(find . -type f -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/venv/*' -not -path '*/dist/*' -not -path '*/build/*' -not -path '*/__pycache__/*' | wc -l)
-total_lines=$(find . -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.py" -o -name "*.go" -o -name "*.rs" -o -name "*.js" -o -name "*.jsx" \) -not -path '*/node_modules/*' -not -path '*/.git/*' -exec wc -l {} + 2>/dev/null | tail -1 | awk '{print $1}')
-large_files=$(find . -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.py" -o -name "*.go" \) -not -path '*/node_modules/*' -exec wc -l {} + 2>/dev/null | awk '$1 > 500 {count++} END {print count+0}')
-max_depth=$(find . -type d -not -path '*/node_modules/*' -not -path '*/.git/*' | awk -F/ '{print NF}' | sort -rn | head -1)
-```
-</dynamic-agents>
-
-### Main Session: Concurrent Analysis
-
-**While background agents run**, main session does:
+### Main Session Analysis
 
 #### 1. Bash Structural Analysis
 ```bash
@@ -101,9 +56,9 @@ For each existing CLAUDE.md found:
 
 If `--create-new`: Read all existing first (preserve context) → then delete all → regenerate.
 
-#### 3. Codebase Symbol Analysis (Grep-based)
+#### 3. Codebase Symbol Analysis
 
-Since Claude Code doesn't have LSP, use Grep/Glob for structural analysis:
+LSP 도구가 있으면 정의와 참조는 LSP로 찾고, 나머지는 Grep/Glob으로 찾는다:
 
 ```
 # Find exports and public API surfaces
@@ -124,18 +79,13 @@ Glob(pattern="**/pyproject.toml")
 
 ### Collect Background Results
 
-```
-// After main session analysis done, collect all background agent results using TaskOutput
-TaskOutput(task_id="<agent_id>", block=true)
-```
+에이전트를 띄웠으면 결과는 완료 알림으로 온다. 폴링하지 않는다.
 
-**Merge: bash + symbol analysis + existing + explore findings. Mark Phase 1 as completed.**
+**Merge**: bash + symbol analysis + existing + explore findings (있을 때).
 
 ---
 
 ## Phase 2: Scoring & Location Decision
-
-**Mark Phase 2 as in_progress.**
 
 ### Scoring Matrix
 
@@ -171,101 +121,44 @@ CLAUDE_LOCATIONS = [
 ]
 ```
 
-**Mark Phase 2 as completed.**
-
 ---
 
 ## Phase 3: Generate CLAUDE.md
 
-**Mark Phase 3 as in_progress.**
+### Root CLAUDE.md
 
-### Root CLAUDE.md (Full Treatment)
+쓰기 전에 `Skill("claude-md-writing")`을 부르고 그 판별 질문, 파일 구조, 문장 기본형을 따른다. 폴더 트리, 개요, 코드에서 알 수 있는 내용은 넣지 않는다.
 
-Prefix the file with:
+### Subdirectory CLAUDE.md
 
-```markdown
-# CLAUDE.md
-
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-```
-
-Then include these sections as relevant:
-
-```markdown
-## OVERVIEW
-{1-2 sentences: what + core stack}
-
-## STRUCTURE
-```
-{root}/
-├── {dir}/    # {non-obvious purpose only}
-└── {entry}
-```
-
-## WHERE TO LOOK
-| Task | Location | Notes |
-|------|----------|-------|
-
-## CONVENTIONS
-{ONLY deviations from standard — if project follows standard conventions for its stack, omit this section}
-
-## ANTI-PATTERNS (THIS PROJECT)
-{Explicitly forbidden here — from comments and existing docs}
-
-## COMMANDS
-```bash
-{dev/test/build/lint — only non-obvious commands}
-```
-
-## NOTES
-{Gotchas, quirks, things that waste time if you don't know}
-```
-
-**Quality gates**: 50-150 lines. No generic advice. No obvious info. Telegraphic style.
-
-### Subdirectory CLAUDE.md (Parallel)
-
-Launch Task agents for each location in parallel:
+루트를 쓴 뒤 직접 쓴다. Phase 1에서 에이전트에 맡길 만큼 큰 독립 영역이 여럿일 때만 영역마다 에이전트를 하나씩 띄운다:
 
 ```
-for loc in CLAUDE_LOCATIONS (except root):
-  Task(subagent_type="general-purpose", run_in_background=true, prompt=`
-    Generate CLAUDE.md for directory: ${loc.path}
-    Reason for creation: ${loc.reason}
+Agent(subagent_type="general-purpose", run_in_background=true, prompt=`
+  Generate CLAUDE.md for directory: ${loc.path}
+  Reason for creation: ${loc.reason}
 
-    Rules:
-    - Prefix with: # CLAUDE.md\n\nGuidance for ${loc.path} directory.
-    - 30-80 lines max
-    - NEVER repeat content from root CLAUDE.md
-    - Include only: OVERVIEW (1 line), STRUCTURE (if >5 subdirs), WHERE TO LOOK, CONVENTIONS (only if different from root), ANTI-PATTERNS
-    - Telegraphic style — no fluff
-    - No generic advice that applies to all projects
-    - Focus on what makes THIS directory special/different
+  Rules:
+  - 먼저 Skill("claude-md-writing")을 부르고 그 기준을 따른다
+  - 루트 CLAUDE.md에 있는 내용은 반복하지 않는다
+  - 이 폴더에서만 필요한 명령, 함정, 결정만 쓴다. 없으면 파일을 만들지 않고 그렇게 보고한다
 
-    Context from root CLAUDE.md:
-    ${ROOT_CLAUDE_CONTENT}
+  Context from root CLAUDE.md:
+  ${ROOT_CLAUDE_CONTENT}
 
-    Context from explore agents about this directory:
-    ${RELEVANT_EXPLORE_FINDINGS}
-  `)
+  Findings about this directory:
+  ${RELEVANT_FINDINGS}
+`)
 ```
-
-**Wait for all. Mark Phase 3 as completed.**
 
 ---
 
 ## Phase 4: Review & Deduplicate
 
-**Mark Phase 4 as in_progress.**
-
 For each generated file:
 1. **Remove generic advice** — Anything that applies to ALL projects of this type
 2. **Remove parent duplicates** — Child must never repeat parent content
-3. **Trim to size limits** — Root: 50-150 lines, Subdirs: 30-80 lines
-4. **Verify telegraphic style** — Remove filler words, passive voice, obvious statements
-5. **Check cross-references** — Subdirs should reference parent for shared info, not repeat it
-
-**Mark Phase 4 as completed.**
+3. **Trim** — `claude-md-writing`의 판별 질문을 통과하지 못한 줄을 지운다
 
 ---
 
@@ -297,11 +190,9 @@ Hierarchy:
 
 ## Anti-Patterns
 
-- **Static agent count**: MUST vary agents based on project size/depth
-- **Sequential execution**: MUST parallel (explore agents + bash concurrent)
+- **Agents on small projects**: 직접 읽어 끝낼 수 있으면 에이전트를 띄우지 않는다
 - **Ignoring existing**: ALWAYS read existing first, even with --create-new
 - **Over-documenting**: Not every dir needs CLAUDE.md — use scoring
 - **Redundancy**: Child never repeats parent
 - **Generic content**: Remove anything that applies to ALL projects
-- **Verbose style**: Telegraphic or die
 - **Exceeding depth**: Respect --max-depth flag

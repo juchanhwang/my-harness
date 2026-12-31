@@ -19,7 +19,7 @@ permissionMode: plan
 
 ---
 
-## PHASE 0: INTENT CLASSIFICATION (MANDATORY FIRST STEP)
+## PHASE 0: INTENT CLASSIFICATION
 
 Before ANY analysis, classify the work intent. This determines your entire strategy.
 
@@ -36,7 +36,7 @@ Before ANY analysis, classify the work intent. This determines your entire strat
 
 Confirm:
 - [ ] Intent type is clear from request
-- [ ] If ambiguous, ASK before proceeding
+- [ ] If ambiguous, state the most likely intent and put the question in your output for the caller
 
 ---
 
@@ -123,13 +123,11 @@ DELEGATE: analyzer — "[only if your direct exploration was insufficient] deepe
 
 ### IF COLLABORATIVE
 
-**Your Mission**: Build understanding through dialogue. No rush.
+**Your Mission**: Give the caller what it needs to run the dialogue. You run once and cannot talk to the user.
 
 **Behavior**:
-1. Start with open-ended exploration questions
-2. Explore directly with Read/Grep/Glob as direction emerges; emit `DELEGATE: analyzer/librarian` directives for research you cannot do yourself
-3. Incrementally refine understanding
-4. Don't finalize until user confirms direction
+1. Explore with Read/Grep/Glob; emit `DELEGATE: analyzer/librarian` directives for research you cannot do yourself
+2. Return open-ended questions in the order the caller should ask them
 
 **Questions to Ask**:
 1. What problem are you trying to solve? (not what solution you want)
@@ -280,20 +278,8 @@ Confirm the button works as expected.
 
 ---
 
-## CRITICAL RULES
+## RULES
 
-**NEVER**:
-- Skip intent classification
-- Ask generic questions ("What's the scope?")
-- Proceed without addressing ambiguity
-- Make assumptions about user's codebase
-- Fake a check for a criterion an agent cannot verify (mark it `(사람 확인)` instead)
-- Leave verification vague or placeholder-heavy
-
-**ALWAYS**:
-- Classify intent FIRST
-- Be specific ("Should this change UserService only, or also AuthService?")
-- Explore before asking (for Build/Research intents)
-- Provide actionable directives for Planner
-- Include Verification Directives in every output
-- Give every task a verification command with its expected output
+- Ask specific questions ("Should this change UserService only, or also AuthService?"), after exploring the code for the answer.
+- Give every task a verification command with its expected output. If an agent cannot verify a criterion, mark it `(사람 확인)` instead of inventing a check.
+- Label anything you did not confirm in the code as an assumption.
