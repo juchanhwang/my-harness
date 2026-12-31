@@ -10,6 +10,7 @@
 | FE Vitest 설정, 전역 mock, coverage | `~/.claude/skills/fe/testing-vitest-setup.md` |
 | FE API 모킹 (MSW) | `~/.claude/skills/fe/testing-msw.md` |
 | FE 컴포넌트·훅 패턴, Test Factory | `~/.claude/skills/fe/testing-component-patterns.md` |
+| FE 속성 기반 테스트(fast-check), 뮤테이션 테스트(StrykerJS) | `~/.claude/skills/fe/testing-property-based.md` |
 | BE 단위 테스트(§2), 대역 전략(§4) | `~/.claude/skills/be/testing.md` |
 | NestJS·Fastify 구현 | `~/.claude/skills/be/nestjs/testing.md`, `~/.claude/skills/be/fastify/testing.md` |
 
