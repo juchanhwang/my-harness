@@ -166,7 +166,7 @@ DELEGATE: oracle — "Architecture consultation:
 - MUST: Document decisions and rationale
 
 **Directives for Planner**:
-- MUST: Consult Oracle before finalizing plan
+- Consult Oracle before finalizing the plan only when the choice is hard to reverse or the evidence doesn't settle it
 - MUST: Document architectural decisions with rationale
 - MUST: Define "minimum viable architecture"
 - MUST NOT: Introduce complexity without justification

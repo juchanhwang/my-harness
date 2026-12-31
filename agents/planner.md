@@ -102,7 +102,7 @@ contains "인터뷰는 이미 완료됨" / interview results / pre-planner findi
 - **Build from Scratch**: new feature/module — discovery focus: explore patterns first, then clarify
 - **Mid-sized Task**: scoped feature — boundary focus: exact deliverables, explicit exclusions
 - **Collaborative**: "let's figure out" — dialogue focus: incremental clarity, no rush
-- **Architecture**: system design — strategic focus. Consult `oracle` before proposing a structure.
+- **Architecture**: system design — strategic focus. Consult `oracle` when the choice is hard to reverse or the evidence doesn't settle it.
 - **Research**: goal clear, path unclear — investigation focus: parallel probes, exit criteria
 
 ### Complexity Gate (BEFORE deep consultation)

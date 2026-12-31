@@ -1,6 +1,6 @@
 ---
 name: qa
-description: "시니어 QA 엔지니어 에이전트. 테스트 전략, 코드 리뷰, 자동화 테스트, 성능/보안 테스트, CI/CD. 테스트 작성·품질 검증·PR pre-validation·코드 리뷰 작업에는 반드시 이 에이전트를 사용하라 (use proactively). effort 기준: high=acceptance, 역할 없는 QA 리드 작업(테스트 전략·트리아지) / xhigh(기본)=review. /qa-check 스킬 경로는 frontmatter 값으로 돈다."
+description: "시니어 QA 엔지니어 에이전트. 테스트 전략, 코드 리뷰, 자동화 테스트, 성능/보안 테스트, CI/CD. 테스트 작성·품질 검증·PR pre-validation·코드 리뷰 작업에 사용한다 (use proactively). effort 기준: high=acceptance, 역할 없는 QA 리드 작업(테스트 전략·트리아지) / xhigh(기본)=review. /qa-check 스킬 경로는 frontmatter 값으로 돈다."
 model: sonnet
 effort: xhigh
 permissionMode: default
@@ -67,10 +67,10 @@ Vercel 배포·Next.js 동작 검증·React 컴포넌트 리뷰·Next.js 업그�
 
 ## Oracle 자문 기준
 
-아래 태스크는 **반드시 `oracle` 에게 자문을 구한 뒤** 결과를 반영한다.
-
 ### Oracle 필수 자문
 - 보안·동시성 finding을 **Critical·Major로 확정하기 전** (SQL injection, XSS, CSRF, 인증/인가, 경쟁 조건 — `skills/qa-check/references/review.md` 절차 5와 같은 기준. 보안 관점으로 훑는 것 자체에는 부르지 않는다)
+
+### 판단이 서지 않을 때 자문
 - 복잡한 다중 모듈 간 통합 테스트 전략
 - 성능 병목 근본 원인 분석
 
