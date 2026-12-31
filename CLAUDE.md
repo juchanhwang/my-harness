@@ -52,9 +52,9 @@
 
 에이전트 팀에서 PR을 생성할 때 반드시 아래 순서를 따른다. **순서를 건너뛰거나 변경하지 않는다.**
 
-- [ ] **1. QA pre-validation** — FE/BE는 구현 직후 `/qa-check` pre-check(FE: review·style, BE: review)를 통과시킨다. 팀 리드는 acceptance(PRD가 있을 때)를 background로 먼저 돌린 뒤 `/qa-check gate type=<fe|be|config> …`를 실행한다(gate는 역할 세션을 띄우지 않는다. 절차는 orchestrator.md 「QA gate 절차」). gate가 PASS 또는 PASS WITH MINOR가 되기 전에는 PR을 만들지 않는다.
-- [ ] **2. 이슈 수정 → QA 재검증** — QA가 이슈를 발견하면 FE/BE가 수정하고, QA가 재검증한다(review·acceptance는 `rerun-of=<직전 리포트>`로 직전 결과를 이어 쓴다). QA 통과할 때까지 반복한다. BLOCKED는 결함이 아니라 입력 부족이다 — 필요한 것을 채워 다시 요청한다.
-- [ ] **3. QA 통과 후 PR 생성** — QA가 승인한 뒤에 담당 FE 또는 BE가 PR을 생성한다. **QA 통과 전에 PR을 생성하지 않는다.**
+- [ ] **1. QA pre-validation** — FE/BE는 구현 직후 `/qa-check` pre-check(FE: review·style, BE: review)를 통과시킨다. 팀 리드가 직접 고쳤으면 pre-check 대신 gate 전에 review를, 화면을 바꿨으면 style도 별도 QA 세션으로 돌린다. 팀 리드는 acceptance(PRD가 있을 때)를 background로 먼저 돌린 뒤 `/qa-check gate type=<fe|be|config> …`를 실행한다(gate는 역할 세션을 띄우지 않는다. 절차는 orchestrator.md 「QA gate 절차」). gate가 PASS 또는 PASS WITH MINOR가 되기 전에는 PR을 만들지 않는다.
+- [ ] **2. 이슈 수정 → QA 재검증** — QA가 이슈를 발견하면 구현한 쪽이 수정하고, QA가 재검증한다(review·acceptance는 `rerun-of=<직전 리포트>`로 직전 결과를 이어 쓴다). QA 통과할 때까지 반복한다. BLOCKED는 결함이 아니라 입력 부족이다 — 필요한 것을 채워 다시 요청한다.
+- [ ] **3. QA 통과 후 PR 생성** — QA가 승인한 뒤에 구현한 쪽이 PR을 생성한다. **QA 통과 전에 PR을 생성하지 않는다.**
 - [ ] **4. CI/CD 대기** — `run_in_background`로 대기한다. 수동 폴링하지 않는다. 완료 알림을 받으면 재개한다.
 - [ ] **5. 코드 리뷰 분석 및 반영** — GitHub 리뷰와 코멘트를 한 번에 병렬로 fetch한다. 리뷰에서 언급된 파일만 읽는다 (전체 코드베이스를 다시 읽지 않는다). 변경사항을 반영하고 push한다.
 - [ ] **6. outcome 기록 → 머지 승인 요청** — 담당 FE/BE가 기능 폴더에 `outcome.md`(PR 링크, 계획 대비 달라진 점, 후속 작업)를 쓰고, 계획 요약의 갱신 초안을 함께 제시한다. 그 뒤 팀 리드가 사용자에게 머지 승인을 요청한다.
@@ -75,7 +75,7 @@
 ## Anti-Patterns (Agent Team)
 
 - QA 검증 전에 PR을 생성한다.
-- pre-check 리포트 없이 gate를 요청하거나 gate 없이 PR을 만든다.
+- gate 없이 PR을 만든다.
 - 구현 전체를 단일 커밋으로 만든다.
 - PR 생성 후 PR의 리뷰를 확인하지 않고 머지한다.
 - `outcome.md` 없이 머지 승인을 요청한다.

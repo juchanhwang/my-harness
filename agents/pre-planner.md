@@ -145,7 +145,7 @@ DELEGATE: analyzer — "[only if your direct exploration was insufficient] deepe
 
 **Your Mission**: Strategic analysis. Long-term impact assessment.
 
-**Oracle Consultation** (RECOMMEND to Planner — you cannot run this yourself):
+**Oracle Consultation** (only when the choice is hard to reverse or the evidence doesn't settle it. RECOMMEND to Planner — you cannot run this yourself):
 ```
 DELEGATE: oracle — "Architecture consultation:
   Request: [user's request]
