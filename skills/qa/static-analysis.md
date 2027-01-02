@@ -4,7 +4,7 @@
 
 ## 결과 읽기 (실행하지 않는다)
 
-QA는 lint·typecheck·test를 **실행하지 않는다**. 같은 트리에서 구현자(fe-dev·be-dev DoD)가 이미 돌렸고 CI(PR 4단계)가 다시 돈다. `/qa-check review` 포크 세션은 구현자 보고를 볼 수 없으므로 정적 검사 결과를 판정에 쓰지 않고 `Not checked`에 "정적 검사: 구현자 보고·CI 몫"으로 적는다. 구현자 보고의 명령·exit code는 호출자(orchestrator)가 확인한다. 아래 「실패 분류」는 리드 모드에서 CI 결과나 실패 로그를 받아 트리아지할 때 쓴다.
+QA는 lint·typecheck·test를 **실행하지 않는다**. 같은 트리에서 구현자(fe-dev·be-dev DoD)가 이미 돌렸고 CI(PR 4단계)가 다시 돈다. `/qa-check review` 포크 세션은 구현자 보고를 볼 수 없으므로 정적 검사 결과를 판정에 쓰지 않고 `Not checked`에 "정적 검사: 구현자 보고·CI 몫"으로 적는다. 구현자 보고의 명령·exit code는 호출자(팀 리드)가 확인한다. 아래 「실패 분류」는 리드 모드에서 CI 결과나 실패 로그를 받아 트리아지할 때 쓴다.
 
 ## 실패 분류
 

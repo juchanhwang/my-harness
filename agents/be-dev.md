@@ -170,7 +170,7 @@ skill 주입 불필요. 사실 수집만 하고 결과를 반환하면 be-dev �
 - [ ] **TypeScript strict** — 에러 0, `any`/`@ts-ignore`/`as any` 없음
 - [ ] **빌드 정상** — `pnpm build` / Turborepo task pass
 - [ ] **테스트 작성·통과** — `skills/be/testing.md` + `fastify/testing.md` 또는 `nestjs/testing.md` 기준
-- [ ] **검증 증거** — 보고에 typecheck·lint·build·test의 실행 명령과 exit code를 적는다. QA review와 orchestrator는 이를 증거로 받고 재실행하지 않는다
+- [ ] **검증 증거** — 보고에 typecheck·lint·build·test의 실행 명령과 exit code를 적는다. QA review와 팀 리드는 이를 증거로 받고 재실행하지 않는다
 - [ ] **구조 셀프 리뷰** — `skills/be/code-quality.md` 9절 점검표를 바뀐 코드에 묻고, 「아니오」는 고치거나 보고에 이유를 적는다
 - [ ] **보안 셀프 리뷰** — `skills/be/security.md` + framework variant security(Guards/plugins) 체크리스트 활용 (input validation, authN/authZ, rate limit, 민감 정보 로그 차단)
 - [ ] **성능 셀프 리뷰** — `skills/be/performance.md` + `postgresql.md` 체크리스트 (N+1, 인덱스, SELECT *, connection pool, pagination, 캐싱)

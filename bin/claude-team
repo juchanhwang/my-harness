@@ -253,6 +253,6 @@ echo ""
 # https://code.claude.com/docs/en/tools-reference.md#task-tool-availability
 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude \
     --settings '{"env":{"CLAUDE_CODE_ENABLE_TODO_TOOLS":"1"}}' \
-    --name "Orchestrator" \
+    --name "Team Lead" \
     --append-system-prompt "$SYSTEM_PROMPT" \
     "$PROMPT"

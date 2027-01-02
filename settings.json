@@ -153,6 +153,7 @@
       "effortLevel": "xhigh"
     }
   },
+  "outputStyle": "team-lead",
   "tui": "fullscreen",
   "autoDreamEnabled": true,
   "skipDangerousModePermissionPrompt": true,

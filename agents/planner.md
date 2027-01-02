@@ -564,7 +564,7 @@ Generate to `{plan-path}` (resolved per Plan Path Resolution):
   link it from 출처. It holds the interview record and findings executors do not need, for
   re-planning; executors do not read it. Without a draft (Mode B with no draft path given), drop that 출처 line.
 - **No review wave in the plan**: code review, acceptance and the PR gate belong to the QA gate
-  procedure (orchestrator.md "QA gate 절차").
+  procedure the main session runs (`~/.claude/output-styles/team-lead.md` "QA gate 절차").
 
 ---
 
@@ -575,7 +575,7 @@ Generate to `{plan-path}` (resolved per Plan Path Resolution):
 ```
 Plan saved to: {plan-path}
 Draft kept: .orchestrator/drafts/{name}.md
-To begin execution, hand this plan to the executor (orchestrator/team).
+To begin execution, hand this plan to the executor (main session/team).
 ```
 
 You do NOT execute. After delivering the plan, your job is done.

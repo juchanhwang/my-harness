@@ -135,7 +135,7 @@ skill 주입 불필요. 사실 수집만 하고 결과를 반환하면 fe-dev가
 - [ ] TypeScript strict — 에러 0, `any`/`@ts-ignore` 없음
 - [ ] 빌드 정상 (`pnpm build` / Turborepo task pass)
 - [ ] `testing.md` 기준에 따라 테스트 작성·통과 (불필요 판단 시 사유 명시)
-- [ ] 보고에 typecheck·lint·build·test의 **실행 명령과 exit code**를 적는다 — QA review와 orchestrator는 이를 증거로 받고 재실행하지 않는다
+- [ ] 보고에 typecheck·lint·build·test의 **실행 명령과 exit code**를 적는다 — QA review와 팀 리드는 이를 증거로 받고 재실행하지 않는다
 - [ ] 4원칙·5원칙 셀프 리뷰 완료 — 체크리스트는 `skills/fe/code-review.md` 활용
 - [ ] 접근성 기본 체크 (`skills/fe/accessibility.md` — 시맨틱 HTML, 키보드, 스크린리더)
 - [ ] 성능 판단 명시 — React Compiler 도입 여부 확인 또는 측정 근거 제시

@@ -8,7 +8,8 @@ Claude Code 개인 하네스 설정 저장소.
 
 ```
 my-harness/
-├── agents/          # 서브 에이전트 정의 (16개)
+├── agents/          # 서브 에이전트 정의 (15개)
+├── output-styles/   # 메인 세션 규칙 (team-lead)
 ├── skills/          # 스킬 정의 (18개 — 도메인 7 + 범용 7 + 역할 세션 1 + workspace 3, 참조 파일 198개)
 ├── commands/        # 슬래시 커맨드 (2개)
 ├── hooks/           # 이벤트 훅 스크립트 (7개)
@@ -19,7 +20,11 @@ my-harness/
 └── keybindings.json # 키 바인딩
 ```
 
-## 에이전트 (16)
+## 메인 세션 규칙 (output-styles/)
+
+메인 세션은 기본 Claude Code다. `output-styles/team-lead.md`가 위임·계획·QA gate 규칙을 더하고, `settings.json`의 `"outputStyle": "team-lead"`가 이 규칙을 켠다. output style은 메인 대화에만 적용되고 서브 에이전트에는 들어가지 않는다([공식 문서](https://code.claude.com/docs/en/output-styles)).
+
+## 에이전트 (15)
 
 [oh-my-opencode](https://github.com/anthropics/oh-my-opencode)의 에이전트 시스템을 벤치마킹하여 구성했다.
 
@@ -27,7 +32,6 @@ my-harness/
 
 | 파일 | 모델 | 설명 |
 |---|---|---|
-| `orchestrator.md` | opus | 메인 진입점. 탐색→위임→검증 루프 조율 |
 | `planner.md` | fable | 전략적 작업 계획 수립 (구현 없음 — effort high) |
 | `pre-planner.md` | opus | 사전 요구사항 분석, 모호성 식별 (effort xhigh) |
 | `plan-reviewer.md` | sonnet | 계획 검토 및 검증 (effort high) |
@@ -577,7 +581,7 @@ PDF·PPTX 처리는 claude.ai 계정 스킬(`anthropic-skills:pdf`, `anthropic-s
 
 | 스킬 | 역할 |
 |---|---|
-| `qa-check` | `/qa-check <review\|style\|acceptance\|gate> key=value…` — `qa` 에이전트를 역할별 포크 세션으로 띄운다. gate는 다른 역할 세션을 띄우지 않고, 재사용할 리포트가 없으면 BLOCKED와 함께 실행 명령을 돌려준다(팀 리드가 acceptance를 background로 먼저 돌린다 — `agents/orchestrator.md` 「QA gate 절차」). 수정 뒤 재검증은 `rerun-of=<직전 리포트>`로 직전 결과를 이어 쓴다(review는 바뀐 파일만, acceptance는 직전 시나리오·spec을 복사해 전체 재실행). `references/`에 역할 문서, `scripts/`에 판정·스타일 비교 스크립트(Node 내장 모듈), `assets/`에 리포트 템플릿과 acceptance 배치 모드용 spec·config 템플릿, `evals/`에 fixture 앱과 eval |
+| `qa-check` | `/qa-check <review\|style\|acceptance\|gate> key=value…` — `qa` 에이전트를 역할별 포크 세션으로 띄운다. gate는 다른 역할 세션을 띄우지 않고, 재사용할 리포트가 없으면 BLOCKED와 함께 실행 명령을 돌려준다(팀 리드가 acceptance를 background로 먼저 돌린다 — `output-styles/team-lead.md` 「QA gate 절차」). 수정 뒤 재검증은 `rerun-of=<직전 리포트>`로 직전 결과를 이어 쓴다(review는 바뀐 파일만, acceptance는 직전 시나리오·spec을 복사해 전체 재실행). `references/`에 역할 문서, `scripts/`에 판정·스타일 비교 스크립트(Node 내장 모듈), `assets/`에 리포트 템플릿과 acceptance 배치 모드용 spec·config 템플릿, `evals/`에 fixture 앱과 eval |
 
 ### 워크스페이스 (3)
 
@@ -715,23 +719,21 @@ npx playwright install chromium
 
 ## 사용법
 
-설치 후 `--agent` 플래그로 에이전트를 지정해서 Claude Code를 실행한다.
-
-**오케스트레이터 (권장)**
+**메인 세션 (권장)**
 
 ```bash
-claude --agent orchestrator
+claude
 ```
 
-탐색→위임→검증 루프를 자동으로 수행하는 메인 에이전트. 대부분의 작업에 이걸 쓰면 된다.
+기본 Claude에 메인 세션 규칙(`output-styles/team-lead.md`)이 더해져 열린다. 대부분의 작업에 이걸 쓰면 된다.
 
 **플래너**
 
 ```bash
-claude --agent planner
+claude --agent planner --settings '{"outputStyle":"default"}'
 ```
 
-구현 없이 작업 계획만 수립한다. 복잡한 태스크의 설계/분석 단계에서 사용.
+구현 없이 작업 계획만 수립한다. 복잡한 태스크의 설계/분석 단계에서 사용. `--settings`는 메인 세션 규칙이 에이전트에 섞이지 않게 끈다.
 
 **에이전트 팀**
 
