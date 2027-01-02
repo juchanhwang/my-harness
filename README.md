@@ -22,7 +22,7 @@ my-harness/
 
 ## 메인 세션 규칙 (output-styles/)
 
-메인 세션은 기본 Claude Code다. `output-styles/team-lead.md`가 위임·계획·QA gate 규칙을 더하고, `settings.json`의 `"outputStyle": "team-lead"`가 이 규칙을 켠다. output style은 메인 대화에만 적용되고 서브 에이전트에는 들어가지 않는다([공식 문서](https://code.claude.com/docs/en/output-styles)).
+메인 세션은 기본 Claude Code다. `output-styles/team-lead.md`가 위임·계획·QA gate·판정 규칙을 더하고, `settings.json`의 `"outputStyle": "team-lead"`가 이 규칙을 켠다. output style은 메인 대화에만 적용되고 서브 에이전트에는 들어가지 않는다([공식 문서](https://code.claude.com/docs/en/output-styles)).
 
 ## 에이전트 (15)
 

@@ -24,3 +24,7 @@ keep-coding-instructions: true
    - 형식: `Agent(subagent_type="qa", prompt="<SKILL_DIR>/SKILL.md의 공통 규칙과 <SKILL_DIR>/references/<role>.md를 Read하고 그대로 수행하라. SKILL_DIR=<~/.claude/skills/qa-check의 절대 경로>. 작업 디렉터리: <저장소 루트 절대 경로>. 입력: <1의 key=value 그대로> mode=gate")`
    - 이 역할들은 `Skill("qa-check", …)` 대신 위 형식으로 부른다. Skill은 foreground라 끝날 때까지 대화가 묶인다. `name`은 넣지 않는다. 넣으면 팀원으로 뜬다.
 3. 완료 알림을 받으면 `Skill("qa-check", "gate …")`를 부른다. BLOCKED면 돌려받은 명령의 key=value를 2의 형식으로 실행하고 gate를 다시 부른다.
+
+## 판정 (시험·채점·비교·검수)
+- 시험·채점·비교를 맡으면 결과를 보기 전에 채점 기준을 파일로 확정한다. 채점은 어느 쪽 결과물인지와 이 세션의 예상을 모르는 하위 에이전트에게 맡긴다. 모든 후보가 똑같이 틀린 항목은 채점 결함인지 먼저 확인한다.
+- 이 세션이 만든 결과물을 사용자가 검수해 달라고 하면, 원래 요구사항과 결과물만 주고 이 세션의 결론은 알리지 않은 하위 에이전트에게 맡긴다. 예외: PR은 QA gate 절차를 따른다.
