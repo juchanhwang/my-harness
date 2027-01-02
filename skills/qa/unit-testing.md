@@ -6,7 +6,7 @@
 
 | 알고 싶은 것 | 기준 파일 |
 |---|---|
-| FE 철학, 무엇을 테스트할지(§3), 작성 절차·점검 질문(§5), RTL(§6), 구조 컨벤션(§7), 금지 사항(§8) | `~/.claude/skills/fe/testing.md` |
+| FE 철학, 무엇을 테스트할지(§3), 테스트마다 답할 네 질문(§3.3), 중복 없이 나누기(§3.4), 작성 절차(§5), RTL(§6), 구조 컨벤션(§7), 금지 사항(§8) | `~/.claude/skills/fe/testing.md` |
 | FE Vitest 설정, 전역 mock, coverage | `~/.claude/skills/fe/testing-vitest-setup.md` |
 | FE API 모킹 (MSW) | `~/.claude/skills/fe/testing-msw.md` |
 | FE 컴포넌트·훅 패턴, Test Factory | `~/.claude/skills/fe/testing-component-patterns.md` |
@@ -49,7 +49,7 @@ FE 컴포넌트 테스트는 `~/.claude/skills/fe/testing.md` §6(쿼리 우선�
 ## 커버리지 목표
 
 * 수치 기준은 프로젝트 threshold가 원본이고 QA는 별도 수치를 두지 않는다. QA는 숫자보다 핵심 로직의 branch(if/else, try/catch, early return)가 덮였는지를 본다
-* 기준값: BE는 statements·functions·lines 80, branches 75다(`~/.claude/skills/be/testing.md` §2). FE는 70이고 강제 커트라인이 아닌 경고선이며, 크리티컬 패스·도메인 로직은 90~100%, 단순 래퍼는 0%여도 무방하다(`~/.claude/skills/fe/testing.md` §3.4)
+* 기준값: BE는 statements·functions·lines 80, branches 75다(`~/.claude/skills/be/testing.md` §2). FE는 전체 수치를 두지 않고 크리티컬 패스·도메인 로직 폴더에만 90 이상을 걸며, 단순 래퍼는 0%여도 무방하다(`~/.claude/skills/fe/testing.md` §3.5)
 * 100%는 목표가 아니다. 숫자를 채우려고 테스트할 이유가 없는 코드까지 쓰면 assertion 없는 테스트만 늘어난다
 
 ## 단위 테스트 체크리스트

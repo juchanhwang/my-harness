@@ -1,5 +1,5 @@
 // acceptance 배치 모드 임시 spec — report-dir에 <base>.spec.mjs(= acceptance-<sha7>[-w<tree7>].spec.mjs)로 복사해 쓴다. 커밋하지 않는다.
-// test() 하나 = 시나리오 하나. 제목은 시나리오 id로 시작한다. 셀렉터·대기 규칙은 ~/.claude/skills/qa/e2e-testing.md.
+// test() 하나 = 시나리오 하나. 제목은 시나리오 id로 시작한다. 셀렉터·대기 규칙은 ~/.claude/skills/fe/testing-e2e.md.
 // 판정 규칙은 references/acceptance.md 「관찰과 판정」. 컨테이너 innerText·textContent 포함이나 DOM 존재로 판정하지 않는다(숨은 요소도 잡힌다).
 import { test, expect } from '__RUNNER__/node_modules/@playwright/test/index.mjs';
 

@@ -188,7 +188,7 @@ Agent(subagent_type="analyzer", run_in_background=true, prompt="Assess test infr
 ```
 
 **Step 2 — Ask**:
-- Infrastructure EXISTS → "Should this work include automated tests? YES-TDD (RED-GREEN-REFACTOR) / YES-after / NO. Either way every task gets a verification command with its expected output."
+- Infrastructure EXISTS → "Should this work include automated tests? YES-TDD (RED-GREEN-REFACTOR) / YES-after / NO. Either way every task gets a verification command with its expected output." Recommend per task, not per project. For frontend work use the table in `~/.claude/skills/fe/testing.md` §5 (test-first for bug fixes, logic with clear inputs and outputs, settled UI interactions; no new tests for styling, static markup, copy, config).
 - Infrastructure MISSING → "Set up testing? YES (setup task included) / NO. Either way every task gets a verification command with its expected output."
 
 **Step 3 — Record to draft immediately**:
@@ -497,7 +497,7 @@ Generate to `{plan-path}` (resolved per Plan Path Resolution):
 - 검증: `<명령>` → <기대 출력>
 
 ### W1-T1 <Task 제목>
-- What to do: <구현할 것과 테스트할 경우>
+- What to do: <구현할 것과 테스트할 경우. 경우마다 잡는 고장 한 문장과 검사할 층 한 곳>
 - Must NOT do: <이 Task에서 하지 않을 것>
 - Interfaces: Consumes <받는 것 — 내놓는 Task ID 또는 인터페이스·계약> / Produces <내놓는 시그니처>
 - References: <파일 + 함수·컴포넌트 이름> — <무엇을 따르는지>

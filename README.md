@@ -64,10 +64,10 @@ my-harness/
 | 스킬 | 역할 | 참조 파일 |
 |---|---|---|
 | `be` | 백엔드 — 서버 코드 구조·코드 품질, Node.js/TS, PostgreSQL/Drizzle, Redis, BullMQ, Fastify / NestJS variant | 46개 |
-| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 36개 |
+| `fe` | 프론트엔드 — React/Next.js, 상태 관리, 성능, 테스트, 접근성 | 37개 |
 | `po` | 프로덕트 오너 — 비전/전략, PRD, 우선순위, 사용자 리서치, 성장 | 24개 |
 | `designer` | 디자인 — UI/UX, 디자인 시스템, 토큰, 접근성, 리서치 | 24개 |
-| `qa` | QA — 테스트 전략, 자동화, 성능/보안/접근성 테스트, 정적 분석, Figma 스타일 검수 | 24개 |
+| `qa` | QA — 테스트 전략, 자동화, 성능/보안/접근성 테스트, 정적 분석, Figma 스타일 검수 | 23개 |
 | `ops-lead` | 운영 — 프로젝트 관리, 클라이언트, SLA, 프로세스 최적화 | 24개 |
 | `data-analyst` | 데이터 — SQL, 퍼널/코호트 분석, A/B 테스트, 대시보드 | 24개 |
 
@@ -211,6 +211,7 @@ my-harness/
 | `testing-msw.md` | MSW 기반 네트워크 모킹 |
 | `testing-nextjs.md` | RSC·라우트 핸들러·미들웨어 테스트 |
 | `testing-property-based.md` | fast-check 속성 기반 테스트·뮤테이션 테스트 |
+| `testing-e2e.md` | Playwright E2E 범위·로그인 재사용·플레이키 방지 (`qa`도 함께 읽음) |
 
 **Operations**
 
@@ -400,7 +401,6 @@ my-harness/
 
 | 파일 | 역할 |
 |---|---|
-| `e2e-testing.md` | 요소 선택·대기·네트워크 가로채기·E2E 범위 |
 | `visual-testing.md` | 스크린샷 증거 규칙·시각 회귀 확인 항목 |
 | `exploratory-testing.md` | 휴리스틱(SFDPOT·FEW HICCUPPS)·세션 리포트 형식 |
 

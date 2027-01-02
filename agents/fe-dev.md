@@ -65,7 +65,7 @@ hooks:
   - 디자인 시스템: TDS(Toss Design System) 패턴, shadcn/ui
   - 유틸리티: es-toolkit, overlay-kit, es-hangul
   - 빌드: Turborepo + pnpm
-  - 테스트: Vitest + RTL + MSW (hub: testing.md → testing-vitest-setup.md / testing-component-patterns.md / testing-msw.md / testing-nextjs.md), Playwright
+  - 테스트: Vitest + RTL + MSW (hub: testing.md → testing-vitest-setup.md / testing-component-patterns.md / testing-msw.md / testing-nextjs.md / testing-property-based.md), Playwright(testing-e2e.md)
 
 - 상태 분류: 서버 → TanStack Query / URL → searchParams·nuqs / 전역 클라이언트 → Zustand / 로컬 → useState
 - 컴포넌트 분리: 변경 이유가 2개 이상이면 분리 (architecture.md §5)
@@ -100,7 +100,7 @@ hooks:
 
 **도메인 Clearance Check (공통 4항목에 추가)**:
 - [ ] 기술적 접근(상태 분류·컴포넌트 경계·서버/클라이언트 분할) 결정?
-- [ ] 테스트 전략 확정? (TDD / tests-after / none)
+- [ ] 테스트 전략 확정? (TDD / tests-after / none — 작업별 기본값은 `testing.md` §5의 표)
 
 **Step 0 background 탐색 대상**: 기존 컴포넌트 패턴 · 디자인 시스템 · 유사 구현 사례 (Build from Scratch / Refactoring 인 경우)
 
@@ -124,9 +124,9 @@ skill 주입 불필요. 사실 수집만 하고 결과를 반환하면 fe-dev가
   - pre-check는 **승인이 아니다.** PR 생성은 팀 리드의 gate PASS 후다.
   - **팀 리드가 없을 때**: 사용자와 직접 대화하는 최상위 세션이고 팀 리드가 위임한 작업이 아니면, PR을 만들기 전에 직접 실행한다. 최종 커밋, clean tree에서 PRD가 있으면 먼저 `Skill("qa-check", "acceptance prd=<PRD> app=<URL> mode=gate")`를 실행한다. 그다음 `Skill("qa-check", "gate type=fe scope=<base>..HEAD prd=<PRD> targets=<매니페스트> app=<URL>")`(targets 대신 figma·selector 가능. UI 변경이 없으면 `targets` 대신 `ui=none`, PRD가 없는 작업이면 `prd=none`)을 실행한다. `prd`는 두 호출에 같은 문자열로 넘긴다. gate는 역할 세션을 띄우지 않는다. BLOCKED와 함께 실행 명령(`/qa-check <role> …`)을 돌려주면 그 명령을 `Skill("qa-check", "<role> …")`로 실행하고 gate를 다시 부른다. PASS·PASS WITH MINOR일 때만 PR을 만든다. 위임받은 작업이면 acceptance·gate를 돌리지 않는다(팀 리드 몫).
   - FAIL이면 고치고 같은 역할을 다시 실행한다. review는 `rerun-of=<직전 review 리포트 .md 경로>`를 붙여 바뀐 파일만 다시 읽게 한다(scope는 그대로 전체). acceptance를 직접 돌린 경우(팀 리드가 없을 때)도 `rerun-of=<직전 acceptance 리포트 .md 경로>`를 붙인다. 시나리오와 spec을 새로 쓰지 않고 전체를 다시 실행한다. BLOCKED는 필요한 것을 채워 다시 실행한다. finding을 임의로 무시하지 않고, nit을 건너뛰면 사유를 남긴다.
-  - acceptance 리포트의 `## E2E candidates`를 받으면 테스트 코드로 굳힐지 판단하고, 굳히면 `test(e2e):` 커밋으로 자기 PR에 포함한다.
+  - acceptance 리포트의 `## E2E candidates`를 받으면 테스트 코드로 굳힐지 `testing-e2e.md` §1로 판단하고, 굳히면 `test(e2e):` 커밋으로 자기 PR에 포함한다.
 - **커밋 컨벤션**: `commit-convention` skill 준수. Wave/Task 단위로 커밋 분리, 한 커밋에 `feat`+`refactor` 혼합 금지.
-- **테스트 코드**: 신규 기능은 `skills/fe/testing.md` 판단 기준에 따라 테스트를 함께 작성한다.
+- **테스트 코드**: `skills/fe/testing.md` §5의 표와 절차대로 쓴다. 보고에 더하거나 바꾼 테스트마다 잡는 고장을 한 줄로 적고, 먼저 쓴 테스트는 구현 전에 실패한 메시지도 적는다.
 
 ---
 

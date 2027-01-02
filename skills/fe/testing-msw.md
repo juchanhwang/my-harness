@@ -39,7 +39,7 @@ Vitest 글로벌 설정:
 
 `beforeAll/afterEach/afterAll`로 `server.listen/resetHandlers/close`를 등록하는 전역 lifecycle은 `testing-vitest-setup.md` §vitest.setup.ts 참조.
 
-> **`onUnhandledFrame: 'error'`**: 핸들러가 없는 요청이 발생하면 에러를 던진다. 누락된 모킹을 즉시 발견할 수 있다.
+> **`onUnhandledFrame: 'error'`**: 핸들러가 없는 요청을 네트워크 오류로 끝내고 콘솔에 알린다. 컴포넌트가 그 오류를 처리하면 테스트는 통과하므로, setup에서 `request:unhandled` 이벤트를 모아 `afterEach`에서 실패시킨다(`testing-vitest-setup.md` §vitest.setup.ts).
 >
 > ⚠️ v2의 `onUnhandledRequest`는 v3에서 이름이 바뀌었다. **옛 이름은 JavaScript에서 오류 없이 무시되고** 기본값(`warn`)으로 동작해, 모킹을 빠뜨린 요청이 실제 네트워크로 나간다.
 

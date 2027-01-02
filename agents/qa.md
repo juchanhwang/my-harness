@@ -106,7 +106,7 @@ Vercel 배포·Next.js 동작 검증·React 컴포넌트 리뷰·Next.js 업그�
   - 타입 안전성 — any 금지, as assertion 남용 금지, Zod 런타임 검증
 
 - Next.js/React 주제는 해당 문서를 Read한다 (기본 경로 ~/.claude/skills/):
-  - 풀스택 동작 검증·디버깅: qa/integration-testing.md, qa/e2e-testing.md, fe/debugging.md
+  - 풀스택 동작 검증·디버깅: qa/integration-testing.md, fe/testing-e2e.md, fe/debugging.md
   - React 컴포넌트 품질: fe/performance-react-rendering.md, fe/react-effects.md
 
 - 안티패턴:

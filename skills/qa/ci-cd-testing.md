@@ -22,10 +22,10 @@ CI 설정 변경을 리뷰할 때(gate `type=config`) 읽는다. 파이프라인
 ### 병렬화·샤딩
 - [ ] 샤딩 시 shard별 blob report를 합치는 merge job이 있고, 일부 shard가 실패해도 돈다 (`if: ${{ !cancelled() }}`) — 기본 조건이면 실패 shard가 있을 때 merge가 건너뛰어져 정작 필요한 리포트가 없다.
 - [ ] upload step의 `if`가 실패한 실행에서도 돈다 (`!cancelled()`, `always()`, `failure()`) — 기본 조건이면 앞 step이 실패할 때 스크린샷·trace·blob report 업로드가 건너뛰어진다. 보존 기간(`retention-days`)도 정한다.
-- [ ] 테스트 파일 내부 병렬(`sequence.concurrent: true`)을 켜는 변경이 없다 — FE 기준은 `false`이고 RTL cleanup과 충돌한다. 파일 단위 병렬(`fileParallelism`)은 기본 활성이다 (`~/.claude/skills/fe/testing-vitest-setup.md` 「성능 최적화」 4. 병렬 실행).
+- [ ] 테스트 파일 내부 병렬(`sequence.concurrent: true`)을 켜는 변경이 없다 — FE 기준은 `false`이고 RTL cleanup과 충돌한다. 파일 단위 병렬(`fileParallelism`)은 기본 활성이다 (`~/.claude/skills/fe/testing-vitest-setup.md` 「성능 최적화」 3. 병렬 실행).
 
 ### 플레이키·재시도
-- [ ] `retries`·rerun 액션이 새로 생기거나 늘어나지 않는다. 재시도 후 통과한 테스트는 Playwright가 "flaky"로 분류하므로 리포트에서 집계·추적한다 — 안 하면 플레이키가 초록불 뒤에 숨는다. 격리·수정 절차는 `e2e-testing.md` 「대기와 플레이키 방지」.
+- [ ] `retries`·rerun 액션이 새로 생기거나 늘어나지 않는다. 재시도 후 통과한 테스트는 Playwright가 "flaky"로 분류하므로 리포트에서 집계·추적한다 — 안 하면 플레이키가 초록불 뒤에 숨는다. 격리·수정 절차는 `~/.claude/skills/fe/testing-e2e.md` §5.
 - [ ] `continue-on-error`, `|| true`, 테스트 `skip`으로 실패를 삼키지 않는다.
 - [ ] 통합 테스트용 서비스 컨테이너(postgres 등)에 health check 옵션이 있다 — 없으면 DB가 준비되기 전에 테스트가 시작돼 간헐 실패가 난다 (`~/.claude/skills/be/testing.md` §5).
 

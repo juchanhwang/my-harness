@@ -12,7 +12,7 @@
 1. [언제 쓰나](#1-언제-쓰나) — 판단 기준, 맞는 곳·맞지 않는 곳
 2. [설치와 버전](#2-설치와-버전) — fast-check 4/5, `@fast-check/vitest`
 3. [기본 작성법](#3-기본-작성법) — `test.prop`, `fc.assert`
-4. [속성 패턴 5종](#4-속성-패턴-5종) — 왕복, 불변식, 멱등, 단순 구현 비교, 액션 시퀀스
+4. [속성 패턴 6종](#4-속성-패턴-6종) — 왕복, 불변식, 멱등, 단순 구현 비교, 액션 시퀀스, 비동기 순서
 5. [생성기(arbitrary) 작성](#5-생성기arbitrary-작성) — 도메인 범위, 기본값 함정, 생성기를 좁혀도 되는 때
 6. [반례 처리](#6-반례-처리) — 리포트 읽기, 재현, 예시 테스트로 고정
 7. [빠진 속성 찾기 — 뮤테이션 테스트](#7-빠진-속성-찾기--뮤테이션-테스트)
@@ -52,16 +52,18 @@ test.prop([fc.nat()])('할인가는 0 이상, 원가 이하다', (price) => {
 | 검증 로직 | 불변식 | 규칙을 만족하도록 생성한 값은 통과, 위반하도록 생성한 값은 거부 |
 | 최적화한 구현 | 단순 구현 비교 | 인덱스를 쓰는 검색 = 단순 `filter` 결과 |
 | reducer·상태 머신·스토어 | 액션 시퀀스 | 어떤 액션 순서로도 수량 ≥ 1, 총액 = Σ 단가×수량 |
+| 겹칠 수 있는 비동기 요청 | 비동기 순서 | 자동완성에서 응답이 어떤 순서로 와도 마지막 검색어의 결과가 남는다 |
 
 ### 맞지 않는 곳 — 예시 테스트로 쓴다
 
 | 대상 | 이유 |
 |---|---|
-| RTL 컴포넌트·통합 테스트 | 시나리오 자체가 명세다. 렌더를 100번 반복하면 느리다. 컴포넌트에 넘기는 변환 로직을 순수 함수로 빼서 그 함수에 속성을 건다 |
+| RTL 컴포넌트·통합 테스트 | 시나리오 자체가 명세다. 렌더를 100번 반복하면 느리다. 컴포넌트에 넘기는 변환 로직을 순수 함수로 빼서 그 함수에 속성을 건다. 예외는 응답 순서 버그다(§4.6) |
 | E2E(Playwright), MSW 경계 | 실행 한 번이 비싸고, 무작위 네트워크 응답은 대개 의미가 없다 |
 | 버그 회귀 테스트 | 그 입력이 테스트의 이유다. 반례를 찾았어도 고정은 예시로 한다(§6) |
 | 값 자체가 정책인 규칙 | "VIP 10%", "0원은 '무료'"는 숫자·문구가 명세다. 속성은 그 위에 덧댄다 |
 | 정답 판정 기준이 없는 것 | 디자인대로 그려졌는지, 외부 API가 바뀐 응답에 무엇이 맞는지. 계약 테스트·Visual regression 영역 |
+| 모든 경로에서 지켜야 하는 규칙 | "인증한 세션만 주문을 조회한다"는 앞으로 생길 경로까지 테스트로 덮을 수 없다. 인증 함수만 만들 수 있는 타입(branded type)을 조회 함수의 인자로 요구한다 |
 
 한 파일에 둘을 함께 둔다. **구체 규칙·회귀는 예시, 일반 규칙은 속성.**
 
@@ -126,11 +128,11 @@ test.prop([fc.string()], { numRuns: 500 })('정규화는 멱등이다', (s) => {
 | 실행 | `await fc.assert(fc.property(arb, predicate))` — 항상 Promise | `await fc.assert(fc.asyncProperty(arb, predicate))` — 공식 이행 가이드 권장 |
 | predicate 인자 | 생성값 뒤에 실행 컨텍스트가 붙는다. optional·rest 파라미터 함수를 그대로 넘기지 말고 `(v) => isValid(v)`로 감싼다 | — |
 
-v5에서 `await`를 빠뜨리면 테스트가 결과를 기다리지 않고 통과한다. ESLint `@typescript-eslint/no-floating-promises`를 켠다.
+v5에서 `await`를 빠뜨리면 그 테스트는 통과로 표시되고, 실행은 어느 속성이 깨졌는지 모르는 `Unhandled Rejection`으로 실패한다. ESLint `@typescript-eslint/no-floating-promises`를 켠다.
 
 ***
 
-## 4. 속성 패턴 5종
+## 4. 속성 패턴 6종
 
 ### 4.1 왕복 — `decode(encode(x)) = x`
 
@@ -151,8 +153,8 @@ test.prop([profileFormArb])('어떤 폼 값이든 API payload로 바꿨다 되�
 
 ### 4.2 불변식 — 결과가 항상 지키는 조건
 
-정렬이면 "오름차순이다" + "원소가 보존된다"처럼 **여러 불변식을 함께** 건다. 하나만 걸면
-`() => []` 같은 가짜 구현도 통과한다. 원소 보존을 확인할 때 검사 대상(`sort`)을 쓰지 않는다 — 개수 세기처럼 다른 방법을 쓴다.
+정렬이면 "오름차순이다" + "원소가 보존된다" + "입력을 바꾸지 않는다"처럼 **여러 불변식을 함께** 건다. 첫째만 걸면
+`() => []`가, 둘째까지 걸면 입력을 제자리에서 바꾸는 `xs.sort()`가 통과한다. 규칙을 적은 뒤 **그 규칙만 지키는 엉터리 구현을 떠올려 보고**, 떠오르면 그것을 막는 규칙을 더한다. 원소 보존을 확인할 때 검사 대상(`sort`)을 쓰지 않는다 — 개수 세기처럼 다른 방법을 쓴다.
 
 ### 4.3 멱등 — `f(f(x)) = f(x)`
 
@@ -194,6 +196,27 @@ test.prop([fc.array(actionArb)])('어떤 액션 순서로도 선택된 행은 �
 - ID 공간을 작게 잡는다. `fc.string()`으로 ID를 만들면 같은 행을 두 번 다루는 경우가 거의 생기지 않는다.
 - 클래스·스토어처럼 상태를 내부에 가진 대상은 `fc.commands` + `fc.modelRun`(비동기는 `fc.asyncModelRun`)으로
   단순한 모델과 실제 구현을 나란히 실행한다: https://fast-check.dev/docs/guides/model-based-testing/
+
+### 4.6 비동기 순서 — 응답이 뒤바뀌어도 지키는 규칙
+
+늦게 도착한 옛 응답이 최신 결과를 덮는 버그는, 응답이 늘 보낸 순서로 오는 예시 테스트로는 잡히지 않는다.
+`fc.scheduler()`가 완료 순서를 바꿔 가며 실행한다.
+
+```ts
+it('응답이 어떤 순서로 와도 마지막 검색어의 결과가 남는다', async () => {
+  const queriesArb = fc.uniqueArray(fc.constantFrom('a', 'ab', 'abc'), { minLength: 2 });
+  await fc.assert(
+    fc.asyncProperty(fc.scheduler(), queriesArb, async (s, queries) => {
+      const search = createSearch(s.scheduleFunction(async (q: string) => `${q}의 결과`));
+      await s.waitFor(Promise.all(queries.map((q) => search.run(q))));
+      expect(search.current()).toBe(`${queries.at(-1)}의 결과`);
+    }),
+  );
+});
+```
+
+요청 로직이 컴포넌트 안에만 있어 꺼내기 어려우면 `fc.scheduler({ act })`와 RTL `render`를 함께 쓴다. 이 경우에는 `numRuns`를 줄여 실행 시간을 맞춘다.
+— [race condition 가이드](https://fast-check.dev/docs/guides/race-conditions/)
 
 ***
 
@@ -277,11 +300,17 @@ npx stryker run
 
 ```js
 // stryker.config.mjs
-export default { testRunner: 'vitest', mutate: ['src/lib/pricing/**/*.ts'] };
+export default {
+  testRunner: 'vitest',
+  plugins: ['@stryker-mutator/vitest-runner'], // pnpm에서는 자동으로 찾지 못해 "Cannot find TestRunner plugin"으로 끝난다
+  mutate: ['src/lib/pricing/**/*.ts'],
+};
 ```
 
 - 도구: StrykerJS + `@stryker-mutator/vitest-runner`(https://stryker-mutator.io/docs/stryker-js/vitest-runner/). TypeScript 지원.
 - 변종마다 테스트를 다시 돌려 느리다. 결제·권한·가격 계산 같은 **핵심 모듈만** `mutate`로 지정해 로컬이나 야간 CI에서 돌린다. PR마다 전체로 돌리지 않는다.
+  PR에서 볼 때는 바뀐 줄만 지정한다(`npx stryker run --mutate src/lib/pricing/discount.ts:10-42`). Google도 리뷰 때 바뀐 코드만 변형한다: https://arxiv.org/abs/2102.11378
+- 점수를 통과 기준으로 쓰지 않는다. 살아남은 뮤턴트를 하나씩 보고 빠진 규칙인지, 동작이 같은 변형인지 판단한다.
 - Vitest Browser Mode는 지원하지 않는다.
 - **`test.prop`을 쓰면 seed 고정이 필수다.** `test.prop`은 테스트 이름에 `(with seed=…)`를 붙이는데, Stryker는 첫 실행 때의 이름으로
   변종마다 돌릴 테스트를 고른다. seed가 바뀌면 이름이 어긋나 속성이 실행되지 않고, 변종이 잡히지 않은 채 살아남는다.
@@ -298,10 +327,10 @@ export default { testRunner: 'vitest', mutate: ['src/lib/pricing/**/*.ts'] };
 | 기대값을 구현과 같은 식으로 계산하는 속성 | 구현과 함께 틀린다(§1) |
 | 반례를 피하려고 생성기를 좁히기 | 버그를 숨긴다(§5) |
 | 불변식 하나만 거는 속성(정렬에 "오름차순"만) | `() => []` 같은 가짜 구현도 통과한다(§4.2) |
-| `await` 없는 `fc.assert` | v5에서 결과를 기다리지 않고 통과한다(§3) |
+| `await` 없는 `fc.assert` | v5에서 테스트는 통과로 표시되고 원인 모를 Unhandled Rejection만 남는다(§3) |
 | `import fc from 'fast-check'` | v5에 default export가 없다 |
 | `fc.unicodeString`·`fc.asciiString` 등 | v4에서 삭제됐다. `fc.string({ unit })` |
-| 속성 안에서 RTL `render` | 100회 렌더로 느리다. 로직을 순수 함수로 뺀다 |
+| 속성 안에서 RTL `render` | 100회 렌더로 느리다. 로직을 순수 함수로 뺀다. 응답 순서 버그만 예외다(§4.6) |
 | 속성 안에서 `Date.now()`·`Math.random()` | 같은 입력에 다른 결과가 나와 축소·재현이 깨진다. 시간·랜덤은 인자로 주입한다 |
 | 디버깅용 `seed`·`path`를 커밋 | 무작위 탐색이 멈춘다(§6) |
 | 실패한 속성을 재시도로 덮기 | 드문 반례를 버린다(§6) |

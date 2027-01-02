@@ -5,8 +5,8 @@
 > 이 파일은 그 위에서 **테스트 방법**에 한정한다.
 >
 > - ✅ 다룬다: 테스트 전략 매트릭스(async RSC는 E2E, Client는 RTL), `vi.mocked(useRouter)`
->   오버라이드 패턴, Server Actions의 순수 함수 검증, `createMockRequest` 헬퍼,
->   Route Handler의 `Request`/`NextResponse` 직접 생성, Playwright POM.
+>   오버라이드 패턴, Server Actions의 입출력 검증, `createMockRequest` 헬퍼,
+>   Route Handler의 `Request`/`NextResponse` 직접 생성. E2E 작성법은 `testing-e2e.md`.
 > - ❌ 다루지 않는다(= `vendor/vercel/` 문서 또는 context7 공식 문서에서 제공):
 >   Server Component · Server Actions · middleware의 *기본 동작과 API*,
 >   `'use cache'` · `cacheLife` · `cacheTag` · `updateTag`,
@@ -27,7 +27,6 @@ Next.js App Router 환경 특화 테스트 전략과 패턴.
 5. [Proxy 테스트](#proxy-테스트)
 6. [next/image, next/link 처리](#nextimage-nextlink-처리)
 7. [Route Handler 테스트](#route-handler-테스트)
-8. [Playwright E2E 패턴](#playwright-e2e-패턴)
 
 ***
 
@@ -37,9 +36,9 @@ Next.js App Router 환경 특화 테스트 전략과 패턴.
 |------|-------------|------|
 | **Server Component** | E2E (Playwright) | async 컴포넌트는 Vitest가 지원하지 않는다. 동기 컴포넌트는 RTL로 단위 테스트할 수 있다 |
 | **Client Component** | RTL + Vitest | 브라우저 환경 시뮬레이션으로 충분 |
-| **Server Actions** | Unit Test (Vitest) | 순수 함수처럼 입력/출력 검증 |
+| **Server Actions** | Unit Test (Vitest) | 직접 호출해 반환값과 경계 호출(DB·`revalidatePath`)을 검증 |
 | **Route Handler** | Unit Test (Vitest) | Request/Response 직접 생성하여 테스트 |
-| **Middleware** | Unit Test + E2E | 단순 로직은 Unit, 리다이렉트/리라이트는 E2E |
+| **Proxy** | Unit Test + E2E | 함수 로직과 `matcher`는 Unit, 실제 리다이렉트/리라이트는 E2E |
 | **페이지 라우팅** | E2E (Playwright) | 실제 브라우저에서만 확인 가능 |
 | **데이터 패칭** | MSW + RTL 또는 E2E | Client fetch는 MSW, Server fetch는 E2E |
 
@@ -157,13 +156,15 @@ describe('formatProductPrice', () => {
 
 ## Server Actions 테스트
 
-Server Actions는 `"use server"` 지시어가 있는 async 함수. 순수 함수처럼 Unit Test 가능.
+Server Actions는 `"use server"` 지시어가 있는 async 함수라 Vitest에서 직접 호출할 수 있다. DB는 경계이므로 대역으로 바꾼다.
+대역은 쿼리가 맞는지 증명하지 못한다. 쿼리 자체는 테스트 DB를 쓰는 통합 테스트나 E2E로 확인한다.
 
 ```tsx
 // actions/createPost.ts
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { db } from '@/lib/db';
 
 export async function createPost(formData: FormData) {
   const title = formData.get('title') as string;
@@ -181,12 +182,15 @@ export async function createPost(formData: FormData) {
 
 ```tsx
 // actions/createPost.test.ts
-vi.mock('next/cache', () => ({
-  revalidatePath: vi.fn(),
-}));
+import { revalidatePath } from 'next/cache';
+import { db } from '@/lib/db';
+import { createPost } from './createPost';
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/db', () => ({ db: { post: { create: vi.fn() } } }));
 
 describe('createPost', () => {
-  it('제목이 비어있으면 에러를 반환한다', async () => {
+  it('제목이 비어있으면 저장하지 않고 에러를 반환한다', async () => {
     const formData = new FormData();
     formData.set('title', '');
     formData.set('content', '내용');
@@ -194,16 +198,20 @@ describe('createPost', () => {
     const result = await createPost(formData);
 
     expect(result).toEqual({ error: '제목을 입력해주세요' });
+    expect(db.post.create).not.toHaveBeenCalled();
   });
 
-  it('유효한 데이터로 게시글을 생성하고 경로를 revalidate한다', async () => {
+  it('유효한 데이터로 게시글을 저장하고 목록 경로를 revalidate한다', async () => {
+    const saved = { id: '1', title: '테스트 제목', content: '테스트 내용' };
+    vi.mocked(db.post.create).mockResolvedValue(saved);
     const formData = new FormData();
-    formData.set('title', '테스트 제목');
-    formData.set('content', '테스트 내용');
+    formData.set('title', saved.title);
+    formData.set('content', saved.content);
 
     const result = await createPost(formData);
 
-    expect(result.data).toMatchObject({ title: '테스트 제목' });
+    expect(db.post.create).toHaveBeenCalledWith({ data: { title: '테스트 제목', content: '테스트 내용' } });
+    expect(result).toEqual({ data: saved });
     expect(revalidatePath).toHaveBeenCalledWith('/posts');
   });
 });
@@ -229,12 +237,15 @@ export function proxy(request: NextRequest) {
 
   return NextResponse.next();
 }
+
+export const config = { matcher: ['/dashboard/:path*'] };
 ```
 
 ```tsx
 // proxy.test.ts
-import { proxy } from './proxy';
+import { config, proxy } from './proxy';
 import { NextRequest } from 'next/server';
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 
 function createMockRequest(path: string, cookies?: Record<string, string>) {
   const url = new URL(path, 'http://localhost:3000');
@@ -263,14 +274,18 @@ describe('proxy', () => {
     expect(response.status).toBe(200);
   });
 
-  it('공개 경로는 토큰 없이도 통과한다', () => {
-    const request = createMockRequest('/about');
-    const response = proxy(request);
-
-    expect(response.status).toBe(200);
+  // 함수를 직접 부르면 matcher가 빠져 보호가 풀려도 통과한다. 어느 경로에서 실행되는지 따로 확인한다
+  it.each([
+    ['/dashboard', true],
+    ['/dashboard/settings', true],
+    ['/about', false],
+  ])('%s 요청에서 proxy 실행 여부는 %s다', (url, expected) => {
+    expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(expected);
   });
 });
 ```
+
+`next/experimental/testing/server`는 experimental이라 이름이 바뀔 수 있다. 설치된 버전의 문서에서 확인한다. — [Proxy Unit testing](https://nextjs.org/docs/app/api-reference/file-conventions/proxy#unit-testing-experimental)
 
 ***
 
@@ -284,7 +299,7 @@ Next.js 16의 `next/image`는 jsdom에서 `<img>`로 렌더된다. 모킹하지 
 
 - **분기가 있는 navigation 로직**은 컴포넌트 단위 테스트로 검증한다 (예: 현재 경로에 따라
   `aria-current`가 붙는지 — `§next/navigation 모킹` 참조).
-- **실제 페이지 이동**은 Playwright E2E로 검증한다 — 프레임워크 전체가 엮여야 의미가 있다.
+- **실제 페이지 이동**은 E2E(`testing-e2e.md`)로 검증한다 — 프레임워크 전체가 엮여야 의미가 있다.
 
 ***
 
@@ -293,6 +308,7 @@ Next.js 16의 `next/image`는 jsdom에서 `<img>`로 렌더된다. 모킹하지 
 ```tsx
 // app/api/users/route.ts
 import { NextResponse } from 'next/server';
+import { db } from '@/lib/db';
 
 export async function GET() {
   const users = await db.user.findMany();
@@ -308,8 +324,14 @@ export async function POST(request: Request) {
 
 ```tsx
 // app/api/users/route.test.ts
+import { db } from '@/lib/db';
+import { POST } from './route';
+
+vi.mock('@/lib/db', () => ({ db: { user: { create: vi.fn() } } }));
+
 describe('POST /api/users', () => {
   it('새 사용자를 생성하고 201을 반환한다', async () => {
+    vi.mocked(db.user.create).mockResolvedValue({ id: '1', name: '홍길동', email: 'hong@test.com' });
     const request = new Request('http://localhost/api/users', {
       method: 'POST',
       body: JSON.stringify({ name: '홍길동', email: 'hong@test.com' }),
@@ -320,104 +342,12 @@ describe('POST /api/users', () => {
     const data = await response.json();
 
     expect(response.status).toBe(201);
-    expect(data).toMatchObject({ name: '홍길동' });
+    expect(data).toEqual({ id: '1', name: '홍길동', email: 'hong@test.com' });
+    expect(db.user.create).toHaveBeenCalledWith({ data: { name: '홍길동', email: 'hong@test.com' } });
   });
 });
 ```
 
 ***
 
-## Playwright E2E 패턴
-
-### 페이지 네비게이션 테스트
-
-```tsx
-import { test, expect } from '@playwright/test';
-
-test.describe('메인 네비게이션', () => {
-  test('홈 → 소개 페이지로 이동할 수 있다', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('link', { name: '소개' }).click();
-
-    await expect(page).toHaveURL('/about');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('소개');
-  });
-});
-```
-
-### 인증 플로우 테스트
-
-```tsx
-test.describe('로그인 플로우', () => {
-  test('유효한 자격 증명으로 로그인하면 대시보드로 이동한다', async ({ page }) => {
-    await page.goto('/login');
-
-    await page.getByLabel('이메일').fill('test@example.com');
-    await page.getByLabel('비밀번호').fill('password123');
-    await page.getByRole('button', { name: '로그인' }).click();
-
-    await expect(page).toHaveURL('/dashboard');
-    // getByText는 페이지 제목을 읽어 주는 Next.js route announcer까지 잡을 수 있다
-    await expect(page.getByRole('heading', { name: '환영합니다' })).toBeVisible();
-  });
-
-  test('잘못된 자격 증명이면 에러 메시지가 표시된다', async ({ page }) => {
-    await page.goto('/login');
-
-    await page.getByLabel('이메일').fill('wrong@example.com');
-    await page.getByLabel('비밀번호').fill('wrong');
-    await page.getByRole('button', { name: '로그인' }).click();
-
-    // App Router의 route announcer도 role="alert"라서, 문구로 좁히지 않으면 2개가 잡혀 실패한다
-    await expect(
-      page.getByRole('alert').filter({ hasText: '이메일 또는 비밀번호가 잘못되었습니다' }),
-    ).toBeVisible();
-  });
-});
-```
-
-### Page Object Model (POM)
-
-반복되는 페이지 조작을 클래스로 추상화한다.
-
-```tsx
-// e2e/pages/LoginPage.ts
-import { type Page, type Locator, expect } from '@playwright/test';
-
-export class LoginPage {
-  readonly page: Page;
-  readonly emailInput: Locator;
-  readonly passwordInput: Locator;
-  readonly submitButton: Locator;
-
-  constructor(page: Page) {
-    this.page = page;
-    this.emailInput = page.getByLabel('이메일');
-    this.passwordInput = page.getByLabel('비밀번호');
-    this.submitButton = page.getByRole('button', { name: '로그인' });
-  }
-
-  async goto() {
-    await this.page.goto('/login');
-  }
-
-  async login(email: string, password: string) {
-    await this.emailInput.fill(email);
-    await this.passwordInput.fill(password);
-    await this.submitButton.click();
-  }
-}
-
-// e2e/tests/login.spec.ts
-test('로그인 성공', async ({ page }) => {
-  const loginPage = new LoginPage(page);
-  await loginPage.goto();
-  await loginPage.login('test@example.com', 'password123');
-
-  await expect(page).toHaveURL('/dashboard');
-});
-```
-
-***
-
-> 관련: [testing.md](testing.md) · [testing-vitest-setup.md](testing-vitest-setup.md) · [testing-msw.md](testing-msw.md)
+> 관련: [testing.md](testing.md) · [testing-vitest-setup.md](testing-vitest-setup.md) · [testing-msw.md](testing-msw.md) · [testing-e2e.md](testing-e2e.md)

@@ -7,7 +7,7 @@
 ## 디바이스 매트릭스
 
 - 뷰포트 폭(CSS px): **320** · 375 · 768 · 1280 (필요하면 1920). 320은 Reflow 기준폭이라 가로 스크롤 없이 표시돼야 한다(SC 1.4.10).
-- 기기 프로필: Playwright `devices`의 iPhone SE · iPhone 13 · Pixel 5 · Galaxy S9+ (프로젝트 구성은 `e2e-testing.md`). 방향은 세로와 가로(예: 667×375) 모두 본다.
+- 기기 프로필: Playwright `devices`의 iPhone SE · iPhone 13 · Pixel 5 · Galaxy S9+ (설정은 `~/.claude/skills/fe/testing-e2e.md` §7). 방향은 세로와 가로(예: 667×375) 모두 본다.
 - 실 디바이스(BrowserStack·Sauce Labs 등 유료 클라우드)는 릴리스 전에 스팟 체크한다. 가상 키보드, safe area, 실제 터치 반응, 메모리·성능은 에뮬레이션으로 확인되지 않는다.
 
 ## 에뮬레이션의 함정

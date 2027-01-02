@@ -66,7 +66,8 @@ description: >
 | 테스트 작성 (기본) | 유틸·훅·로직 단위 테스트 | `testing.md` + `testing-vitest-setup.md` + `testing-msw.md` |
 | 테스트 작성 (컴포넌트) | 컴포넌트 렌더링·인터랙션 테스트 | `testing.md` + `testing-component-patterns.md` |
 | 테스트 작성 (Next.js) | RSC·라우트 핸들러·미들웨어 테스트 | `testing.md` + `testing-nextjs.md` |
-| 테스트 작성 (속성 기반) | 파싱·직렬화·정렬·reducer처럼 "어떤 입력이든 지키는 규칙"이 있는 로직, fast-check·뮤테이션 테스트 | `testing.md` + `testing-property-based.md` |
+| 테스트 작성 (속성 기반) | 금액·할인·기간 계산, 파싱·직렬화·정렬·reducer·비동기 응답 순서처럼 "어떤 입력이든 지키는 규칙"이 있는 로직, fast-check·뮤테이션 테스트 | `testing.md` + `testing-property-based.md` |
+| 테스트 작성 (E2E) | 브라우저로 확인하는 사용자 여정, Playwright, 플레이키 | `testing.md` + `testing-e2e.md` |
 | 성능 이슈 — SSR/streaming | Next.js SSR 런타임, `'use client'` 경계, streaming, push-down 패턴 | `performance-ssr.md` + `monitoring.md` |
 | 성능 이슈 — React 렌더링 | Compiler, memo/useMemo/useCallback, 가상화, 1ms 룰 | `performance-react-rendering.md` + `monitoring.md` |
 | 성능 이슈 — 빌드/번들 | tree-shaking, 코드 스플리팅, `optimizePackageImports`, Turborepo 캐시 | `build-optimization.md` + `ci-cd.md` |
@@ -93,4 +94,4 @@ description: >
 - 새 페이지 개발 → architecture.md + code-quality.md + design-system.md + async-patterns.md + testing.md
 - API 연동 폼 → async-patterns.md + forms.md + error-handling.md + testing.md
 
-**테스트 파일 선택 가이드**: testing.md는 항상 읽고, 나머지 테스트 파일은 태스크에 맞게 선택적으로 읽는다.
+**테스트 파일 선택 가이드**: testing.md는 항상 읽고, 나머지 테스트 파일은 태스크에 맞게 선택적으로 읽는다. 기능 구현·버그 수정에 계산 규칙이 있으면 `testing-property-based.md`도 읽는다.

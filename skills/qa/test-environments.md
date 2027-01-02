@@ -2,7 +2,7 @@
 
 > 참조: [Next.js — Environment Variables](https://nextjs.org/docs/app/guides/environment-variables)
 
-QA가 검증 환경을 받을 때 확인할 것만 둔다. 구성 방법은 `~/.claude/skills/be/deployment.md`(Docker Multi-Stage Build), `~/.claude/skills/fe/ci-cd.md`(Preview Deploy, 환경별 `.env`), `~/.claude/skills/be/nestjs/testing.md`(compose DB 통합 테스트)를, 테스트 코드의 격리·시딩 패턴은 `integration-testing.md`·`e2e-testing.md`를 따른다.
+QA가 검증 환경을 받을 때 확인할 것만 둔다. 구성 방법은 `~/.claude/skills/be/deployment.md`(Docker Multi-Stage Build), `~/.claude/skills/fe/ci-cd.md`(Preview Deploy, 환경별 `.env`), `~/.claude/skills/be/nestjs/testing.md`(compose DB 통합 테스트)를, 테스트 코드의 격리·시딩 패턴은 `integration-testing.md`와 `~/.claude/skills/fe/testing-e2e.md` §3을 따른다.
 
 ## 격리
 

@@ -82,12 +82,21 @@ export default defineConfig({
 
 ```tsx
 import '@testing-library/jest-dom/vitest';
-import { afterEach, beforeAll, afterAll, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, expect, vi } from 'vitest';
 import { server } from './src/mocks/server';
 
 // --- MSW ---
+// `onUnhandledFrame: 'error'`만으로는 부족하다. 요청이 네트워크 오류로 끝날 뿐이라, 컴포넌트가 그 오류를
+// 처리하면 테스트가 통과한다. 핸들러 없는 요청을 모아 테스트를 실패시킨다
+const unhandledRequests: string[] = [];
+server.events.on('request:unhandled', ({ request }) => {
+  unhandledRequests.push(`${request.method} ${request.url}`);
+});
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  expect(unhandledRequests.splice(0), 'MSW 핸들러가 없는 요청').toEqual([]);
+});
 afterAll(() => server.close());
 
 // RTL cleanup은 `globals: true`라서 RTL이 afterEach에 자동 등록한다. 직접 호출하지 않는다.
@@ -206,12 +215,9 @@ vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
       'src/types/**',
       'src/**/*.d.ts',
     ],
-    // 목표 커버리지 (선택)
+    // 못 미치면 실행이 실패한다(exit 1). 전체 수치 대신 핵심 로직 폴더에만 건다 (testing.md §3.5)
     thresholds: {
-      statements: 70,
-      branches: 70,
-      functions: 70,
-      lines: 70,
+      'src/features/checkout/lib/**': { branches: 90, functions: 90 }, // 경로는 프로젝트의 핵심 로직으로 바꾼다
     },
   },
 }
@@ -280,10 +286,7 @@ project/
 │       ├── formatDate.ts
 │       └── formatDate.test.ts
 └── e2e/
-    ├── pages/               ← Page Object Models
-    │   └── LoginPage.ts
-    └── tests/               ← E2E 테스트 파일
-        └── login.spec.ts
+    └── checkout.spec.ts     ← 사용자 여정마다 파일 하나 (testing-e2e.md)
 ```
 
 ***
