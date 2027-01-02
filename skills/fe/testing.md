@@ -277,17 +277,6 @@ expect(await screen.findByText('로딩 완료')).toBeInTheDocument();
 - **본문**: `// Given` `// When` `// Then` 주석으로 나눈다.
 - **`it` 설명**: 사용자 행동과 결과로 서술한다.
 
-```tsx
-// ❌ BAD: 구현 중심 서술
-it('setIsOpen을 true로 설정한다')
-it('handleSubmit을 호출한다')
-
-// ✅ GOOD: 사용자 관점 서술
-it('버튼을 클릭하면 모달이 열린다')
-it('폼을 제출하면 성공 메시지가 표시된다')
-it('잘못된 이메일을 입력하면 에러 메시지가 나타난다')
-```
-
 ***
 
 ## 8. 금지 사항

@@ -9,21 +9,13 @@ MSW (Mock Service Worker)를 활용한 네트워크 모킹 패턴. 예시는 MSW
 1. [MSW 설정](#msw-설정) — setupServer, 전역 lifecycle은 vitest-setup SSOT
 2. [핸들러 작성](#핸들러-작성) — http/HttpResponse 문법, v2 → v3 변경
 3. [핸들러 Co-location](#핸들러-co-location) — feature별 handlers, 디렉토리 구조
-4. [Vitest 통합](#vitest-통합)
-5. [에러/지연 시나리오](#에러지연-시나리오)
-6. [테스트별 핸들러 오버라이드](#테스트별-핸들러-오버라이드)
-7. [인증 시나리오](#인증-시나리오)
-8. [타입 안전한 핸들러](#타입-안전한-핸들러)
+4. [에러/지연 시나리오](#에러지연-시나리오)
+5. [인증 시나리오](#인증-시나리오)
+6. [타입 안전한 핸들러](#타입-안전한-핸들러)
 
 ***
 
 ## MSW 설정
-
-설치:
-
-```bash
-pnpm add -D msw
-```
 
 서버 설정 (Node.js — Vitest용):
 
@@ -142,28 +134,6 @@ export const handlers = [
 
 ***
 
-## Vitest 통합
-
-테스트 내에서 MSW 핸들러와 함께 RTL 사용:
-
-```tsx
-import { render, screen } from '@/test-utils';
-
-describe('UserList', () => {
-  // 기본 핸들러(handlers.ts)가 이미 server에 등록된 상태
-
-  it('사용자 목록을 불러와서 표시한다', async () => {
-    render(<UserList />);
-
-    // findBy: 비동기 렌더링 대기
-    expect(await screen.findByText('홍길동')).toBeInTheDocument();
-    expect(await screen.findByText('이영희')).toBeInTheDocument();
-  });
-});
-```
-
-***
-
 ## 에러/지연 시나리오
 
 ### 서버 에러 시뮬레이션
@@ -244,37 +214,6 @@ it('로딩 중 스피너가 표시된다', async () => {
   render(<UserList />);
 
   expect(screen.getByRole('progressbar')).toBeInTheDocument();
-});
-```
-
-***
-
-## 테스트별 핸들러 오버라이드
-
-`server.use()`로 특정 테스트에서만 핸들러를 덮어쓴다. `afterEach`에서 `server.resetHandlers()`가 호출되므로 다른 테스트에 영향 없음.
-
-```tsx
-describe('UserProfile', () => {
-  it('사용자 정보를 표시한다', async () => {
-    // 기본 핸들러 사용
-    render(<UserProfile userId="1" />);
-    expect(await screen.findByText('홍길동')).toBeInTheDocument();
-  });
-
-  it('사용자를 찾을 수 없으면 404 메시지가 표시된다', async () => {
-    // 이 테스트에서만 404 응답
-    server.use(
-      http.get('/api/users/:id', () => {
-        return HttpResponse.json(
-          { message: '사용자를 찾을 수 없습니다' },
-          { status: 404 },
-        );
-      }),
-    );
-
-    render(<UserProfile userId="999" />);
-    expect(await screen.findByText('사용자를 찾을 수 없습니다')).toBeInTheDocument();
-  });
 });
 ```
 

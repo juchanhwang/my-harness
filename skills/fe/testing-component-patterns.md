@@ -8,14 +8,12 @@ RTL 컴포넌트 테스트 코드 패턴 모음.
 
 1. [Custom Render Setup](#custom-render-setup) — test-utils.tsx, QueryClientProvider 격리
 2. [폼 테스트](#폼-테스트)
-3. [모달/다이얼로그 테스트](#모달다이얼로그-테스트)
-4. [리스트/테이블 테스트](#리스트테이블-테스트)
-5. [커스텀 훅 테스트](#커스텀-훅-테스트)
-6. [에러 바운더리 테스트](#에러-바운더리-테스트)
-7. [조건부 렌더링 테스트](#조건부-렌더링-테스트)
-8. [Debounce/Throttle 테스트](#debouncethrottle-테스트)
-9. [Intersection Observer 테스트](#intersection-observer-테스트)
-10. [Test Factory 패턴](#test-factory-패턴)
+3. [커스텀 훅 테스트](#커스텀-훅-테스트)
+4. [에러 바운더리 테스트](#에러-바운더리-테스트)
+5. [조건부 렌더링 테스트](#조건부-렌더링-테스트)
+6. [Debounce/Throttle 테스트](#debouncethrottle-테스트)
+7. [Intersection Observer 테스트](#intersection-observer-테스트)
+8. [Test Factory 패턴](#test-factory-패턴)
 
 ***
 
@@ -73,36 +71,6 @@ export { default as userEvent } from '@testing-library/user-event';
 
 ## 폼 테스트
 
-### 기본 폼 입력 + 제출
-
-```tsx
-describe('LoginForm', () => {
-  it('유효한 입력 후 제출하면 onSubmit이 호출된다', async () => {
-    const handleSubmit = vi.fn();
-    render(<LoginForm onSubmit={handleSubmit} />);
-    const user = userEvent.setup();
-
-    await user.type(screen.getByLabelText('이메일'), 'test@example.com');
-    await user.type(screen.getByLabelText('비밀번호'), 'password123');
-    await user.click(screen.getByRole('button', { name: '로그인' }));
-
-    expect(handleSubmit).toHaveBeenCalledWith({
-      email: 'test@example.com',
-      password: 'password123',
-    });
-  });
-
-  it('이메일이 비어있으면 에러 메시지가 표시된다', async () => {
-    render(<LoginForm onSubmit={vi.fn()} />);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole('button', { name: '로그인' }));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('이메일을 입력해주세요');
-  });
-});
-```
-
 ### 비동기 폼 제출 (API 연동)
 
 ```tsx
@@ -130,85 +98,6 @@ it('제출 중 로딩 상태가 표시되고, 성공 후 성공 메시지가 나
 
   // 성공 메시지 대기
   expect(await screen.findByText('로그인 성공')).toBeInTheDocument();
-});
-```
-
-***
-
-## 모달/다이얼로그 테스트
- 
-```tsx
-describe('DeleteConfirmDialog', () => {
-  it('삭제 버튼을 클릭하면 확인 다이얼로그가 열린다', async () => {
-    render(<ItemCard item={createItem()} />);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole('button', { name: '삭제' }));
-
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText('정말 삭제하시겠습니까?')).toBeInTheDocument();
-  });
-
-  it('취소 버튼을 클릭하면 다이얼로그가 닫힌다', async () => {
-    render(<ItemCard item={createItem()} />);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole('button', { name: '삭제' }));
-    await user.click(screen.getByRole('button', { name: '취소' }));
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  });
-
-  it('확인 버튼을 클릭하면 onDelete가 호출된다', async () => {
-    const handleDelete = vi.fn();
-    render(<ItemCard item={createItem()} onDelete={handleDelete} />);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole('button', { name: '삭제' }));
-    await user.click(screen.getByRole('button', { name: '확인' }));
-
-    expect(handleDelete).toHaveBeenCalledOnce();
-  });
-});
-```
-
-***
-
-## 리스트/테이블 테스트
-
-> "배열을 받아 그대로 `<tr>`에 뿌린다"만 검증하는 건 `testing.md` §3.2 Don't "순수 JSX
-> 배치"에 해당한다 — 타입체커·Storybook으로 커버된다. 아래 패턴은 **빈 상태 분기**나
-> **행마다 다른 UI(`within` 필요)** 같이 행동이 있을 때만 적용한다.
-
-```tsx
-describe('UserTable', () => {
-  it('빈 목록이면 안내 메시지가 표시된다', () => {
-    render(<UserTable users={[]} />);
-
-    expect(screen.getByText('등록된 사용자가 없습니다')).toBeInTheDocument();
-  });
-});
-```
-
-### within으로 특정 행 내 요소 검증
-
-행마다 다른 UI가 나타날 때 `screen.getByRole('button')`은 "버튼이 여러 개"라 실패한다.
-`within`으로 행 단위로 스코프를 좁혀 검증한다. 모든 행에 똑같이 나타나는 요소를 검증한다면
-`within`이 불필요하고, 그 테스트 자체가 §3.2 Don't에 가깝다.
-
-```tsx
-it('관리자 행에만 역할 변경 버튼이 나타난다', () => {
-  const users = [
-    createUser({ name: '김철수', role: 'admin' }),
-    createUser({ name: '이영희', role: 'member' }),
-  ];
-  render(<UserTable users={users} />);
-
-  const adminRow = screen.getByRole('row', { name: /김철수/ });
-  const memberRow = screen.getByRole('row', { name: /이영희/ });
-
-  expect(within(adminRow).getByRole('button', { name: '역할 변경' })).toBeInTheDocument();
-  expect(within(memberRow).queryByRole('button', { name: '역할 변경' })).not.toBeInTheDocument();
 });
 ```
 

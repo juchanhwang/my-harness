@@ -223,12 +223,6 @@ vi.stubGlobal('IntersectionObserver', mockIntersectionObserver);
 }
 ```
 
-실행:
-
-```bash
-pnpm vitest run --coverage
-```
-
 ***
 
 ## 스크립트 설정
@@ -247,14 +241,6 @@ pnpm vitest run --coverage
   }
 }
 ```
-
-| 명령어 | 용도 |
-|--------|------|
-| `pnpm test` | watch 모드로 실행 (개발 중) |
-| `pnpm test:run` | 한 번 실행 (CI) |
-| `pnpm test:coverage` | 커버리지 리포트 생성 |
-| `pnpm test:ui` | Vitest UI 대시보드 |
-| `pnpm test:e2e` | Playwright E2E 실행 |
 
 ***
 
